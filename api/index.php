@@ -13,6 +13,8 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . 'auth.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'market-advisor.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'biwenger-player-history.php';
 require_once __DIR__ . DIRECTORY_SEPARATOR . 'biwenger-own-team-round.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'biwenger-fantasy-team.php';
+require_once __DIR__ . DIRECTORY_SEPARATOR . 'biwenger-fantasy-sources.php';
 
 $root = dirname(__DIR__);
 $dbDir = $root . DIRECTORY_SEPARATOR . '.fantasy-db';
@@ -329,6 +331,7 @@ if ($route === '/biwenger/status' && $requestMethod === 'GET') {
         && (empty($_SESSION['biwenger']['scoreId'])
             || empty($_SESSION['biwenger']['leagueIcon'])
             || empty($_SESSION['biwenger']['availableLeagues'])
+            || !array_key_exists('fantasyMode', $_SESSION['biwenger'])
             || $storedBiwengerVersion === ''
             || ($resolvedBiwengerVersion !== '' && $resolvedBiwengerVersion !== $storedBiwengerVersion))) {
         try {
@@ -826,8 +829,76 @@ if ($route === '/biwenger/sales-renew' && $requestMethod === 'POST') {
     }
 }
 
+if (($route === '/biwenger/fantasy-team' && in_array($requestMethod, ['GET', 'POST'], true))
+    || ($route === '/biwenger/fantasy-sources' && $requestMethod === 'GET')) {
+    auth_require_permission($currentPlatformUser, 'team');
+    $sessionState = require_biwenger_session();
+    $writing = $requestMethod === 'POST';
+    $request = $writing ? read_json_body() : $_GET;
+    $leagueId = (int)($request['leagueId'] ?? 0);
+    $roundId = (int)($request['roundId'] ?? 0);
+    if ($leagueId <= 0 || $leagueId !== (int)$sessionState['leagueId']) {
+        send_json(409, ['error' => 'La liga activa ha cambiado. Vuelve a abrir Mi equipo.']);
+    }
+    if (($sessionState['fantasyMode'] ?? null) === false) {
+        send_json(409, ['error' => 'La liga seleccionada no usa el modo Fantasy.']);
+    }
+    if ($writing && ($roundId <= 0 || !is_array($request['lineup'] ?? null))) {
+        send_json(400, ['error' => 'Se requieren la jornada y la alineación.']);
+    }
+    if (!$writing) close_request_session();
+    try {
+        // A web session can retain old settings until a league switch. Recheck
+        // the league and the effective rules immediately before saving an XI.
+        if ($writing && !auth_mobile_request()) {
+            $sessionState = biwenger_build_session(
+                (string)$sessionState['token'], (string)($sessionState['xVersion'] ?? ''), '', $sourceTimeoutSeconds,
+                $biwengerJsonHeaders, $strictTls, true, $leagueId
+            );
+        }
+        $context = biwenger_fantasy_context($sessionState, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls, $dbDir, $writing);
+        if ($roundId > 0 && $roundId !== $context['roundId']) {
+            send_json(409, ['error' => 'La jornada editable ha cambiado. Actualiza Mi equipo antes de continuar.']);
+        }
+        if ($route === '/biwenger/fantasy-sources') {
+            $evidence = biwenger_fantasy_source_signals(array_values($context['players']), $context['competition'],
+                $context['roundNumber'], $sourceTimeoutSeconds, $sourceHeaders, $strictTls, $dbDir);
+            send_json(200, array_merge(['roundId' => $context['roundId']], $evidence));
+        }
+        if (!$writing) {
+            $context['players'] = array_values($context['players']);
+            send_json(200, $context);
+        }
+
+        $lineup = biwenger_fantasy_lineup_payload($request['lineup'], $context);
+        $response = biwenger_private_request_json(
+            'PUT', 'https://biwenger.as.com/api/v2/user?fields=id,lineup(*,playersID,reservesID)', $sessionState,
+            $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls, ['lineup' => $lineup]
+        );
+        $saved = (array)($response['data']['lineup'] ?? $response['data']['user']['lineup'] ?? []);
+        if (!biwenger_fantasy_confirmed_lineup($saved, $lineup)) {
+            // Some versions return only the changed user fields. Confirm by reading the saved XI.
+            $verified = biwenger_private_get_json('https://biwenger.as.com/api/v2/user?fields=id,lineup(*,playersID,reservesID)',
+                $sessionState, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls);
+            $saved = (array)($verified['data']['lineup'] ?? $verified['data']['user']['lineup'] ?? []);
+            if (!biwenger_fantasy_confirmed_lineup($saved, $lineup)) {
+                throw new RuntimeException('Biwenger no ha confirmado la alineación. Actualiza Mi equipo para comprobar el resultado.');
+            }
+        }
+        send_json(200, ['ok' => true, 'leagueId' => $leagueId, 'roundId' => $roundId,
+            'lineup' => biwenger_fantasy_read_lineup($lineup)]);
+    } catch (DomainException $error) {
+        send_json(422, ['error' => $error->getMessage()]);
+    } catch (Throwable $error) {
+        send_json(502, ['error' => $error->getMessage() ?: 'No se pudo consultar la alineación Fantasy de Biwenger.']);
+    }
+}
+
 if ($route === '/biwenger/lineup' && $requestMethod === 'POST') {
     $sessionState = require_biwenger_session();
+    if (($sessionState['fantasyMode'] ?? null) === true) {
+        send_json(409, ['error' => 'Envía la alineación desde Mi equipo en la liga Fantasy.']);
+    }
     $payload = read_json_body();
     $type = trim((string)($payload['type'] ?? ''));
     $players = array_values(array_filter(array_map('intval', (array)($payload['playersID'] ?? [])), static fn($id) => $id > 0));
@@ -1037,6 +1108,7 @@ if ($route === '/leagues/import-biwenger' && $requestMethod === 'POST') {
         ], is_array($existing) ? $existing : [], [
             'name' => trim((string)($remote['name'] ?? '')) ?: ('Liga Biwenger ' . $remoteId),
             'fantasyProvider' => 'biwenger', 'biwengerLeagueId' => $remoteId,
+            'fantasyMode' => $remote['fantasyMode'] ?? $existing['fantasyMode'] ?? null,
             'icon' => sanitize_media_url($remote['icon'] ?? null),
             'cover' => sanitize_media_url($remote['cover'] ?? null),
             'competition' => $isCurrent ? biwenger_competition_to_local((string)($sessionState['competition'] ?? '')) : ($existing['competition'] ?? 'club'),
@@ -1610,6 +1682,7 @@ function biwenger_session_state(array $session): array
         'bidCountFree' => !empty($session['bidCountFree']),
         'marketShowBids' => array_key_exists('marketShowBids', $session) ? $session['marketShowBids'] : null,
         'marketMode' => $session['marketMode'] ?? '',
+        'fantasyMode' => $session['fantasyMode'] ?? null,
         'lineupMultiPos' => array_key_exists('lineupMultiPos', $session) ? $session['lineupMultiPos'] : null,
         'xVersion' => $session['xVersion'] ?? '',
         'syncedAt' => $session['syncedAt'] ?? null
@@ -2133,7 +2206,7 @@ function biwenger_build_session(string $token, string $version, string $preferre
     $league = biwenger_pick_league($accountLeagues, $preferredLeagueName, $preferredLeagueId);
     $user = is_array($league['user'] ?? null) ? $league['user'] : [];
     $settings = is_array($league['settings'] ?? null) ? $league['settings'] : [];
-    $marketMode = strtolower(trim((string)($settings['marketMode'] ?? $league['marketMode'] ?? '')));
+    $marketMode = strtolower(trim((string)($league['marketMode'] ?? $settings['marketMode'] ?? '')));
     $marketShowBids = array_key_exists('marketShowBids', $settings) ? (bool)$settings['marketShowBids'] : null;
     $lineupMultiPos = array_key_exists('lineupMultiPos', $settings) ? (bool)$settings['lineupMultiPos'] : null;
     $userType = strtolower(trim((string)($user['type'] ?? $data['user']['type'] ?? $data['account']['type'] ?? '')));
@@ -2168,6 +2241,7 @@ function biwenger_build_session(string $token, string $version, string $preferre
             'icon' => $icon,
             'cover' => biwenger_entity_media($entry, ['cover', 'background', 'backgroundImage', 'header', 'banner', 'wallpaper']) ?: $icon,
             'competition' => biwenger_competition_value($entry['competition'] ?? ''),
+            'fantasyMode' => biwenger_fantasy_mode($entry),
             'scoreId' => $entryScoreId,
             'scoring' => biwenger_scoring_from_score_id($entryScoreId),
             'scoreName' => biwenger_score_name($entryScoreId)
@@ -2195,6 +2269,8 @@ function biwenger_build_session(string $token, string $version, string $preferre
         'bidCountFree' => $premiumBidCounts,
         'marketShowBids' => $marketShowBids,
         'marketMode' => $marketMode,
+        'fantasyMode' => biwenger_fantasy_mode($league),
+        'fantasySettings' => biwenger_fantasy_mode($league) === true ? $settings : [],
         'lineupMultiPos' => $lineupMultiPos,
         'syncedAt' => gmdate('c')
     ];
@@ -2592,6 +2668,8 @@ function biwenger_fetch_competition_catalog(string $competition, int $timeoutSec
     }
     return [
         'competition' => $slug,
+        'sport' => is_array($data['sport'] ?? null) ? ($data['sport']['name'] ?? null) : ($data['sport'] ?? null),
+        'season' => (array)($data['season'] ?? []),
         'playersById' => $playersById,
         'teamsById' => $teamsById
     ];

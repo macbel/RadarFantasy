@@ -83,7 +83,7 @@
     </script>
     <link rel="icon" href="assets/app-icon.png?v=5" type="image/png" />
     <link rel="manifest" href="manifest.webmanifest?v=11" />
-    <link rel="stylesheet" href="styles.css?v=89" />
+    <link rel="stylesheet" href="styles.css?v=90" />
   </head>
   <body>
     <main class="auth-gate" id="auth-gate" aria-label="Acceso a Radar Fantasy">
@@ -140,7 +140,7 @@
           </div>
           <div>
             <h1>Radar Fantasy</h1>
-            <p>Mercado, plantilla y decisión</p>
+            <p id="sidebar-league-description">Mercado, plantilla y decisión</p>
           </div>
         </div>
 
@@ -236,7 +236,7 @@
 
         <div class="sidebar-block compact">
           <span class="muted-label">Ultima lectura</span>
-          <strong id="last-updated">Sin mercado cargado</strong>
+          <strong id="last-updated">Sin datos recientes</strong>
         </div>
       </aside>
 
@@ -302,6 +302,12 @@
               </button>
             </section>
 
+            <section class="home-primary-action" id="fantasy-home-action" hidden>
+              <h3>Alineación de la jornada</h3>
+              <p>Prepara tu once con el presupuesto y las reglas de esta liga.</p>
+              <button class="primary-button" type="button" id="fantasy-home-open">Preparar alineación</button>
+            </section>
+
             <section class="home-primary-action" id="home-primary-action">
               <p class="eyebrow">Acción recomendada</p>
               <h3 id="home-action-title">Preparando tu recomendación</h3>
@@ -311,12 +317,12 @@
 
             <div id="home-decision-hub"></div>
             <section class="home-metrics" aria-label="Resumen de liga">
-              <article><span>Saldo</span><strong id="home-balance">—</strong></article>
-              <article><span>Plantilla</span><strong id="home-squad-count">0</strong></article>
+              <article data-market-league-only><span>Saldo</span><strong id="home-balance">—</strong></article>
+              <article data-market-league-only><span>Plantilla</span><strong id="home-squad-count">0</strong></article>
               <article><span>Puesto</span><strong id="home-position">—</strong></article>
             </section>
 
-            <section class="home-section">
+            <section class="home-section" data-market-league-only>
               <div class="home-section-heading">
                 <h3>Oportunidades</h3>
                 <button type="button" class="auth-link" id="home-open-market">Ver mercado</button>
@@ -653,6 +659,32 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
         </section>
 
         <section class="view" id="team-view" data-mobile-team-mode="roster" aria-label="Mi equipo y alineacion ideal">
+          <section class="fantasy-team" id="fantasy-team" aria-labelledby="fantasy-team-title" hidden>
+            <header class="fantasy-team-heading">
+              <div>
+                <p class="eyebrow">Biwenger Fantasy</p>
+                <h3 id="fantasy-team-title">Mi alineación</h3>
+              </div>
+              <button class="ghost-button" id="fantasy-team-refresh" type="button">Actualizar</button>
+            </header>
+            <p id="fantasy-team-status" role="status" aria-live="polite"></p>
+            <div id="fantasy-team-editor"></div>
+            <dialog id="fantasy-player-picker" aria-labelledby="fantasy-picker-title">
+              <div class="fantasy-team-heading">
+                <h4 id="fantasy-picker-title">Elegir jugador</h4>
+                <form method="dialog"><button class="ghost-button" type="submit">Cerrar</button></form>
+              </div>
+              <div class="fantasy-filters">
+                <label>Buscar por jugador o club<input id="fantasy-player-search" type="search" autocomplete="off" /></label>
+                <label>Posición<select id="fantasy-player-position">
+                  <option value="">Todas</option><option value="PT">Portería</option><option value="DF">Defensa</option><option value="MC">Centrocampo</option><option value="DL">Delantera</option>
+                </select></label>
+              </div>
+              <p id="fantasy-picker-count" role="status"></p>
+              <ul id="fantasy-player-list"></ul>
+              <button class="ghost-button" id="fantasy-player-more" type="button" hidden>Mostrar más</button>
+            </dialog>
+          </section>
           <section class="team-season-summary" aria-label="Puntos del equipo en la jornada actual">
             <div>
               <p class="eyebrow">Jornada actual</p>
@@ -1202,7 +1234,7 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
                 </div>
                 <div class="settings-scope-copy">
                   <strong id="settings-active-league-name">Mi liga</strong>
-                  <span>Recompensas, favoritos, filtros de mercado y visibilidad del centro se guardan dentro de esta liga.</span>
+                  <span>Los ajustes se guardan por liga.</span>
                 </div>
               </div>
               <div class="fantasy-platform-settings" id="fantasy-platform-settings">
@@ -1258,7 +1290,7 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
                 </div>
                 <div class="ocr-status" id="biwenger-status" role="status" aria-live="polite">
                   <span class="status-dot" aria-hidden="true"></span>
-                  <span>Conecta tu cuenta para traer mercado, equipo, pujas y saldo.</span>
+                  <span>Conecta tu cuenta para cargar tus ligas y equipos.</span>
                 </div>
                 <p class="settings-help">Al conectar correctamente se recuerdan la cuenta y la sesi&oacute;n en este dispositivo. La contrase&ntilde;a no se guarda.</p>
               </div>
@@ -1296,7 +1328,7 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
                     <p class="eyebrow">Aplicaci&oacute;n m&oacute;vil</p>
                     <h3>Actualizaciones</h3>
                   </div>
-                  <span class="app-version-badge" id="app-current-version">v3.15.1</span>
+                  <span class="app-version-badge" id="app-current-version">v3.16.0</span>
                 </div>
                 <p class="settings-help">La app comprueba autom&aacute;ticamente si existe una versi&oacute;n nueva. En Android te llevar&aacute; a instalar el APK; el sistema pedir&aacute; tu confirmaci&oacute;n.</p>
                 <div class="biwenger-actions">
@@ -1396,27 +1428,27 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
                   <span>Sin configurar. Si esta web no publica /api, indica aqui la URL del backend.</span>
                 </div>
               </div>
-              <label class="toggle-row">
+              <label class="toggle-row" data-market-league-only>
                 <input id="strict-budget" type="checkbox" checked />
                 <span>Penalizar fuerte si supera presupuesto</span>
               </label>
-              <label class="toggle-row">
+              <label class="toggle-row" data-market-league-only>
                 <input id="risk-averse" type="checkbox" />
                 <span>Modo conservador ante rotaciones y lesiones</span>
               </label>
-              <label class="toggle-row">
+              <label class="toggle-row" data-market-league-only>
                 <input id="investment-mode" type="checkbox" />
                 <span>Priorizar revalorizacion de mercado</span>
               </label>
-              <label class="toggle-row">
+              <label class="toggle-row" data-market-league-only>
                 <input id="show-image-upload" type="checkbox" />
                 <span>Mostrar la carga manual de mercado y plantilla</span>
               </label>
-              <label class="toggle-row">
+              <label class="toggle-row" data-market-league-only>
                 <input id="show-market-analysis" type="checkbox" />
                 <span>Mostrar el centro de análisis y decisión</span>
               </label>
-              <label class="toggle-row">
+              <label class="toggle-row" data-market-league-only>
                 <input id="show-sport-director" type="checkbox" checked />
                 <span>Mostrar director deportivo</span>
               </label>
@@ -1448,17 +1480,17 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
                 <input id="auto-sync-enabled" type="checkbox" disabled />
                 <span>Actualizaci&oacute;n peri&oacute;dica desactivada; usa los botones Actualizar</span>
               </label>
-              <label class="toggle-row">
+              <label class="toggle-row" data-market-league-only>
                 <input id="notifications-enabled" type="checkbox" />
                 <span>Avisarme de decisiones urgentes</span>
               </label>
-              <div class="decision-notice-settings">
+              <div class="decision-notice-settings" data-market-league-only>
                 <label>Prioridad mínima<select id="notice-minimum"><option value="82">Alta y urgente</option><option value="100">Solo urgente: once y saldo</option></select></label>
                 <label>Silencio desde<input id="notice-quietStart" type="time" value="23:00"></label>
                 <label>Silencio hasta<input id="notice-quietEnd" type="time" value="08:00"></label>
                 <label>Agrupar avisos<select id="notice-groupMinutes"><option value="0">Sin intervalo mínimo</option><option value="30">Cada 30 minutos como máximo</option><option value="60">Cada hora como máximo</option><option value="240">Cada 4 horas como máximo</option></select></label>
               </div>
-              <div class="notification-settings-row">
+              <div class="notification-settings-row" data-market-league-only>
                 <button class="ghost-button" type="button" id="enable-notifications">
                   <span class="icon icon-bell" aria-hidden="true"></span>
                   Activar avisos del dispositivo
@@ -1483,7 +1515,7 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
                   <button class="primary-button" type="button" id="refresh-all-settings">Actualizar todo</button>
                 </div>
               </div>
-              <div class="reward-config-card">
+              <div class="reward-config-card" data-market-league-only>
                 <div class="section-heading compact-heading">
                   <div>
                     <p class="eyebrow">Premios de jornada</p>
@@ -1532,7 +1564,7 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
       </button>
       <button class="mobile-nav-item" type="button" data-view="team">
         <span class="icon icon-team" aria-hidden="true"></span>
-        Plantilla
+        <span data-market-league-only>Plantilla</span><span class="fantasy-team-nav-label">Mi equipo</span>
       </button>
       <button class="mobile-nav-item mobile-nav-more" type="button" id="open-mobile-sidebar">
         <span class="icon icon-settings" aria-hidden="true"></span>
@@ -1637,7 +1669,7 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
       <div class="video-modal-backdrop" aria-hidden="true"></div>
       <section class="video-modal-dialog biwenger-onboarding-dialog" role="dialog" aria-modal="true" aria-labelledby="biwenger-onboarding-title">
         <div class="video-modal-header"><div><p class="eyebrow">Conexi&oacute;n necesaria</p><h2 id="biwenger-onboarding-title">Conecta tu cuenta de Biwenger</h2></div></div>
-        <p>Radar Fantasy necesita esta conexi&oacute;n para cargar tu liga, plantilla, mercado y pr&oacute;ximos partidos.</p>
+        <p>Radar Fantasy necesita esta conexi&oacute;n para cargar tus ligas, equipos y pr&oacute;ximos partidos.</p>
         <form id="biwenger-onboarding-form" class="biwenger-form">
           <label><span>Email de Biwenger</span><input id="biwenger-onboarding-email" type="email" autocomplete="username" required /></label>
           <label><span>Contrase&ntilde;a de Biwenger</span><input id="biwenger-onboarding-password" type="password" autocomplete="current-password" required /></label>
@@ -1654,6 +1686,7 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
     <script src="vendor/tesseract/tesseract.min.js"></script>
     <script src="https://www.scorebat.com/embed/embed.js?v=arrv" id="scorebat-jssdk" defer></script>
     <script src="market-ai-advisor.js?v=2"></script>
-    <script src="app.js?v=151"></script>
+    <script src="fantasy-lineup-engine.js?v=1"></script>
+    <script src="app.js?v=153"></script>
   </body>
 </html>

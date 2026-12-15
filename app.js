@@ -217,8 +217,8 @@ const BIWENGER_SESSION_KEY = "biwenger-session";
 const FUTBOL_FANTASY_SESSION_KEY = "futbolfantasy-session";
 const APP_UPDATE_CHECK_KEY = "radar-fantasy.update-check.v1";
 const FANTASY_SETTINGS_TAB_KEY = "radar-fantasy.settings-platform.v1";
-const APP_VERSION = "3.15.1";
-const APP_VERSION_CODE = 77;
+const APP_VERSION = "3.16.0";
+const APP_VERSION_CODE = 78;
 const DEFAULT_MOBILE_API_BASE_URL = "https://alufi.es/fms";
 const ANDROID_UPDATE_MANIFEST_URL = "https://alufi.es/fms/android-update.json";
 const LATEST_RELEASE_API_URL = "https://api.github.com/repos/macbel/RadarFantasy/releases/latest";
@@ -900,6 +900,7 @@ const saveLocalLeagueSnapshot = () => {
     icon: safeRemoteImageUrl(visual.icon) || existing.icon || null,
     cover: safeRemoteImageUrl(visual.cover) || existing.cover || null,
     biwengerLeagueId: activeLeague()?.biwengerLeagueId || existing.biwengerLeagueId || null,
+    fantasyMode: activeLeague()?.fantasyMode ?? existing.fantasyMode ?? null,
     fantasyProvider: leagueFantasyProvider(activeLeague() || existing),
     editableLineup: state.editableLineup,
     lineupRequested: Boolean(state.lineupRequested && state.editableLineup?.playerIds?.length),
@@ -5542,6 +5543,7 @@ const showDecisionNotification = async (title, body, tag, view = "market", prior
 };
 
 const notifyDailyPlanIfNeeded = async () => {
+  if (isFantasyLeague()) return;
   if (!state.preferences.notifications || !platformUserCanAccess("market") || !platformUserCanAccess("team")) return;
   const snapshot = dailyPlanSnapshot().selected;
   const urgentLineup = buildTeamAlerts().filter((alert) => alert.inLineup);
@@ -7399,6 +7401,17 @@ const applyBiwengerSession = (payload) => {
   state.biwenger.availableLeagues = Array.isArray(payload?.availableLeagues)
     ? payload.availableLeagues
     : (payload?.connected ? state.biwenger.availableLeagues : []);
+  const knownFantasyModes = new Map(state.biwenger.availableLeagues
+    .filter((league) => typeof league.fantasyMode === "boolean")
+    .map((league) => [Number(league.id), league.fantasyMode]));
+  const activeMode = payload?.fantasyMode ?? (payload?.marketMode === "fantasy" ? true : null);
+  if (remoteLeagueId > 0 && typeof activeMode === "boolean") {
+    knownFantasyModes.set(remoteLeagueId, activeMode);
+  }
+  state.leagues.forEach((league) => {
+    const id = Number(league.biwengerLeagueId || 0);
+    if (knownFantasyModes.has(id)) league.fantasyMode = knownFantasyModes.get(id);
+  });
   state.biwenger.competition = payload?.competition || "";
   state.biwenger.scoreId = Number(payload?.scoreId || 0) || null;
   state.biwenger.scoring = String(payload?.scoring || "");
@@ -7428,6 +7441,7 @@ const applyBiwengerSession = (payload) => {
     if (state.biwenger.connected && remoteLeagueId > 0) {
       currentLeague.biwengerLeagueId = remoteLeagueId;
       currentLeague.fantasyProvider = "biwenger";
+      if (knownFantasyModes.has(remoteLeagueId)) currentLeague.fantasyMode = knownFantasyModes.get(remoteLeagueId);
       if (payload?.scoring) {
         state.scoring = String(payload.scoring);
         currentLeague.scoring = state.scoring;
@@ -7454,9 +7468,10 @@ const applyBiwengerSession = (payload) => {
   if (logoutButton) logoutButton.disabled = state.biwenger.importing || !state.biwenger.authenticated;
   updateLiveViewForLeague();
   renderLeagueIdentity();
+  refreshFantasyLeaguePresentation();
 };
 
-const syncBiwengerLeagueCatalog = async (sessionPayload) => {
+const syncBiwengerLeagueCatalog = async (sessionPayload, { preserveSelection = false } = {}) => {
   if (!sessionPayload?.connected) return null;
   const contextGeneration = state.biwenger.contextGeneration;
   const accountId = String(state.auth.user?.id || "");
@@ -7471,6 +7486,7 @@ const syncBiwengerLeagueCatalog = async (sessionPayload) => {
         name: String(remote?.name || "").trim() || `Liga Biwenger ${remoteId}`,
         fantasyProvider: "biwenger",
         biwengerLeagueId: remoteId,
+        fantasyMode: remote?.fantasyMode ?? (remoteId === Number(sessionPayload.leagueId) ? sessionPayload.fantasyMode : null),
         icon: safeRemoteImageUrl(remote?.icon) || "",
         cover: safeRemoteImageUrl(remote?.cover || remote?.icon) || "",
         competition: remoteId === Number(sessionPayload.leagueId || 0) ? biwengerCompetitionToLocal(sessionPayload.competition) : "club",
@@ -7514,6 +7530,7 @@ const syncBiwengerLeagueCatalog = async (sessionPayload) => {
       name: String(remote?.name || "").trim() || `Liga Biwenger ${remoteId}`,
       fantasyProvider: "biwenger",
       biwengerLeagueId: remoteId,
+      fantasyMode: remote?.fantasyMode ?? (remoteId === currentRemoteId ? sessionPayload.fantasyMode : null),
       icon: safeRemoteImageUrl(remote?.icon) || "",
       cover: safeRemoteImageUrl(remote?.cover || remote?.icon) || "",
       competition: remoteId === currentRemoteId ? biwengerCompetitionToLocal(sessionPayload.competition) : "club",
@@ -7538,6 +7555,16 @@ const syncBiwengerLeagueCatalog = async (sessionPayload) => {
   ];
   const localPayload = buildLocalLeaguePayload(ensureLocalLeagueDb());
   const merged = mergeLeaguePayloads(localPayload, remotePayload);
+  const fantasyModes = new Map(availableLeagues
+    .filter((league) => typeof league.fantasyMode === "boolean")
+    .map((league) => [Number(league.id), league.fantasyMode]));
+  if (currentRemoteId > 0 && typeof sessionPayload.fantasyMode === "boolean") {
+    fantasyModes.set(currentRemoteId, sessionPayload.fantasyMode);
+  }
+  merged.leagues.forEach((league) => {
+    const id = Number(league.biwengerLeagueId || 0);
+    if (fantasyModes.has(id)) league.fantasyMode = fantasyModes.get(id);
+  });
   merged.leagues = merged.leagues.filter((league) => !(
     leagueFantasyProvider(league) === "local"
     && normalize(league.name) === "mi liga"
@@ -7545,7 +7572,8 @@ const syncBiwengerLeagueCatalog = async (sessionPayload) => {
     && !(league.teamPlayers || []).length
   ));
   const connectedLeague = merged.leagues.find((league) => Number(league.biwengerLeagueId || 0) === currentRemoteId);
-  merged.activeLeagueId = connectedLeague?.id || remotePayload.activeLeagueId || merged.activeLeagueId;
+  const selected = preserveSelection && merged.leagues.find((league) => league.id === state.activeLeagueId && league.biwengerLeagueId);
+  merged.activeLeagueId = selected?.id || connectedLeague?.id || remotePayload.activeLeagueId || merged.activeLeagueId;
   if (!merged.leagues.length) throw new Error("Biwenger se ha conectado, pero no ha devuelto ninguna liga seleccionable.");
   applyLeaguePayload(merged);
   writeLocalLeagueDb({
@@ -7567,7 +7595,7 @@ const refreshBiwengerStatus = async (preferredMessage = "", options = {}) => {
       throw new Error(describeApiError(response.status, "/api/biwenger/status"));
     }
     const payload = await response.json();
-    if (payload.connected) await syncBiwengerLeagueCatalog(payload);
+    if (payload.connected) await syncBiwengerLeagueCatalog(payload, { preserveSelection: true });
     applyBiwengerSession(payload);
     if (payload.connected) {
       const localCompetition = biwengerCompetitionToLocal(payload.competition);
@@ -7575,7 +7603,7 @@ const refreshBiwengerStatus = async (preferredMessage = "", options = {}) => {
         state.competition = localCompetition;
         qs("#competition-select").value = state.competition;
       }
-      if (state.teamPlayers.length) await loadCurrentRoundPoints(false);
+      if (!isFantasyLeague() && state.teamPlayers.length) await loadCurrentRoundPoints(false);
       setBiwengerStatus(
         preferredMessage || `Conectado como ${payload.userName || "usuario"} en ${payload.leagueName || "tu liga"}.`,
         "ready"
@@ -7626,6 +7654,38 @@ const rememberBiwengerAccount = async (email) => {
 
 const activeLeague = () => state.leagues.find((league) => league.id === state.activeLeagueId) || null;
 const activeLeagueName = () => activeLeague()?.name?.trim() || "";
+const isFantasyLeague = (league = activeLeague()) => Boolean(
+  Number(league?.biwengerLeagueId || 0) > 0 && league.fantasyMode === true
+);
+const fantasyMarketViews = new Set(["market", "compare", "favorites"]);
+const fantasyMarketPanels = new Set(["assistant", "targets", "bids", "sales"]);
+
+const refreshFantasyLeaguePresentation = () => {
+  const fantasy = isFantasyLeague();
+  document.body.classList.toggle("fantasy-league-mode", fantasy);
+  const sidebarDescription = qs("#sidebar-league-description");
+  if (sidebarDescription) sidebarDescription.textContent = fantasy ? "Alineación, jornadas y clasificación" : "Mercado, plantilla y decisión";
+  qs("#fantasy-team")?.toggleAttribute("hidden", !fantasy);
+  qs("#fantasy-home-action")?.toggleAttribute("hidden", !fantasy || !platformUserCanAccess("team"));
+  const leaguePanel = qs(".league-tab.active")?.dataset.leagueTab;
+  if (fantasy && fantasyMarketPanels.has(leaguePanel)) {
+    qsa(".league-tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.leagueTab === "league"));
+    qsa(".league-workspace").forEach((panel) => panel.classList.toggle("active", panel.dataset.leaguePanel === "league"));
+  }
+  const view = activeViewName();
+  if (fantasy && fantasyMarketViews.has(view)) openView(platformUserCanAccess("team") ? "team" : "home");
+  else {
+    updateTopbarForView(view);
+    if (view === "home") renderHome();
+    if (view === "team" && fantasy) void loadFantasyTeam();
+  }
+  if (fantasy) {
+    closeBidCountPopup();
+    closeTeamDetail();
+  } else {
+    closeFantasyPlayerPicker();
+  }
+};
 
 const applyLeague = (league) => {
   if (!league) return;
@@ -7634,6 +7694,10 @@ const applyLeague = (league) => {
   const previousLeagueFixtures = state.leagueFixtures;
   const previousLeagueOverview = state.leagueOverview;
   state.activeLeagueId = league.id;
+  if (state.biwenger.authenticated && Number(league.biwengerLeagueId || 0) > 0) {
+    state.biwenger.connected = Number(state.biwenger.leagueId) === Number(league.biwengerLeagueId);
+    document.body.classList.toggle("biwenger-connected", state.biwenger.connected);
+  }
   state.competition = league.competition || state.competition;
   state.scoring = league.scoring || state.scoring;
   state.weights = { ...state.weights, ...(league.weights || {}) };
@@ -7698,6 +7762,7 @@ const applyLeague = (league) => {
   updateLiveViewForLeague();
   renderLeagueIdentity();
   applyVisibilityPreferences();
+  refreshFantasyLeaguePresentation();
 
   qs("#competition-select").value = state.competition;
   syncCompetitionControl();
@@ -7712,7 +7777,7 @@ const applyLeague = (league) => {
 
   qs("#last-updated").textContent = league.updatedAt
     ? new Date(league.updatedAt).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
-    : "Sin mercado cargado";
+    : "Sin datos recientes";
   setTeamStatus(
     state.teamPlayers.length
       ? `Equipo guardado: ${state.teamPlayers.length} jugadores en ${league.name}.`
@@ -7739,9 +7804,14 @@ const renderLeagueSelector = () => {
 
 const applyLeaguePayload = (payload) => {
   state.leagues = payload.leagues || [];
-  state.activeLeagueId = payload.activeLeagueId || state.leagues[0]?.id || null;
+  const selected = state.leagues.find((league) => league.id === payload.activeLeagueId) || state.leagues[0];
+  if (selected) applyLeague(selected);
+  else {
+    state.activeLeagueId = null;
+    state.biwenger.contextGeneration += 1;
+    refreshFantasyLeaguePresentation();
+  }
   renderLeagueSelector();
-  applyLeague(activeLeague() || state.leagues[0]);
 };
 
 const mergeLeaguePayloads = (localPayload, remotePayload) => {
@@ -7774,6 +7844,7 @@ const mergeLeaguePayloads = (localPayload, remotePayload) => {
       icon: safeRemoteImageUrl(league.icon) || safeRemoteImageUrl(remote.icon) || null,
       cover: safeRemoteImageUrl(league.cover) || safeRemoteImageUrl(remote.cover) || null,
       biwengerLeagueId: league.biwengerLeagueId || remote.biwengerLeagueId || null,
+      fantasyMode: remote.fantasyMode ?? league.fantasyMode ?? null,
       fantasyProvider: (league.biwengerLeagueId || remote.biwengerLeagueId)
         ? "biwenger"
         : normalizedFantasyProvider(league.fantasyProvider || remote.fantasyProvider),
@@ -7881,6 +7952,7 @@ const saveActiveLeagueNow = async () => {
         icon: activeLeague()?.icon || activeLeagueVisual().icon || null,
         cover: activeLeague()?.cover || activeLeagueVisual().cover || null,
         biwengerLeagueId: activeLeague()?.biwengerLeagueId || null,
+        fantasyMode: activeLeague()?.fantasyMode ?? null,
         fantasyProvider: leagueFantasyProvider(activeLeague()),
         editableLineup: state.editableLineup,
         favoritesUpdatedAt: state.favoriteStateUpdatedAt,
@@ -8341,6 +8413,8 @@ const refreshTeamAlertSources = async () => {
 };
 
 const enrichCurrentMarket = async (forceRefresh = false) => {
+  if (isFantasyLeague()) return false;
+  const generation = state.biwenger.contextGeneration;
   if (!state.players.length || state.isEnriching) return;
   if (!canUseApi()) {
     setSourceStatus(apiUnavailableMessage(), "error");
@@ -8366,6 +8440,7 @@ const enrichCurrentMarket = async (forceRefresh = false) => {
           body: JSON.stringify({ kind: "market" })
         });
         const importPayload = await importResponse.json().catch(() => ({}));
+        if (state.biwenger.contextGeneration !== generation || isFantasyLeague()) return false;
         if (importResponse.ok && Array.isArray(importPayload.players) && importPayload.players.length) {
           const freshPlayers = hydrateImportedPlayers(importPayload.players || []);
           state.players = removeTeamPlayersFromMarket(mergeFreshBiwengerPlayers(freshPlayers, state.players), state.teamPlayers);
@@ -8675,10 +8750,15 @@ const syncTeamToFutbolFantasy = async () => {
 };
 
 const importFromBiwenger = async (kind, options = {}) => {
+  if (isFantasyLeague()) {
+    const success = kind === "team" ? await loadFantasyTeam({ force: true }) : false;
+    return options.returnMeta ? { success, changed: success, signature: "" } : success;
+  }
   if (!state.biwenger.connected) {
     setBiwengerStatus("Primero conecta tu cuenta de Biwenger.", "error");
-    return false;
+    return options.returnMeta ? { success: false, changed: false, signature: "" } : false;
   }
+  const generation = state.biwenger.contextGeneration;
   const label = kind === "team" ? "Trayendo equipo" : "Trayendo mercado";
   beginDataSync(kind === "team" ? "Importando y revisando tu plantilla..." : "Importando el mercado de Biwenger...");
   setBiwengerBusy(true, label);
@@ -8707,6 +8787,9 @@ const importFromBiwenger = async (kind, options = {}) => {
       body: JSON.stringify({ kind, knownTeamPlayers })
     });
     const payload = await response.json().catch(() => ({}));
+    if (state.biwenger.contextGeneration !== generation || isFantasyLeague()) {
+      return options.returnMeta ? { success: false, changed: false, signature: "" } : false;
+    }
     throwIfDataSyncCancelled();
     if (!response.ok) {
       throw new Error(payload.error || describeApiError(response.status, "/api/biwenger/import"));
@@ -8834,9 +8917,47 @@ const importFromBiwenger = async (kind, options = {}) => {
   }
 };
 
+let biwengerLeagueSwitch = null;
+const ensureBiwengerLeague = ({ force = false } = {}) => {
+  const leagueId = Number(activeLeague()?.biwengerLeagueId || 0);
+  const generation = state.biwenger.contextGeneration;
+  const accountId = state.auth.user?.id;
+  const stillCurrent = () => generation === state.biwenger.contextGeneration
+    && accountId === state.auth.user?.id && state.biwenger.authenticated;
+  if (!leagueId || !stillCurrent()) return Promise.resolve(null);
+  const previous = biwengerLeagueSwitch;
+  if (previous?.generation === generation && previous.leagueId === leagueId) return previous.promise;
+  if (!previous && !force && state.biwenger.connected && Number(state.biwenger.leagueId) === leagueId) return Promise.resolve(null);
+  const pending = { generation, leagueId };
+  pending.promise = (async () => {
+    if (previous) await previous.promise.catch(() => null);
+    if (!stillCurrent()) return null;
+    const response = await apiFetch("/api/biwenger/switch-league", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preferredLeagueId: leagueId })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!stillCurrent()) return null;
+    if (!response.ok) throw new Error(payload.error || "No se pudo seleccionar la liga activa de Biwenger.");
+    if (Number(payload.leagueId) !== leagueId) throw new Error("Biwenger ha seleccionado otra liga.");
+    if (isNativeRuntime() && window.RadarLocalFirst && payload.mobileCredential) {
+      await window.RadarLocalFirst.setSecure(BIWENGER_SESSION_KEY, payload.mobileCredential);
+    }
+    if (!stillCurrent()) return null;
+    applyBiwengerSession(payload);
+    return payload;
+  })().finally(() => {
+    if (biwengerLeagueSwitch === pending) biwengerLeagueSwitch = null;
+  });
+  biwengerLeagueSwitch = pending;
+  return pending.promise;
+};
+
 const syncSelectedLeagueWithBiwenger = async (options = {}) => {
   if (!state.biwenger.authenticated || !activeLeagueName()) return false;
   const leagueName = activeLeagueName();
+  const generation = state.biwenger.contextGeneration;
   setBiwengerBusy(true, "Actualizando liga");
   setBiwengerStatus(`Actualizando ${leagueName}...`, "busy");
   setLeagueStatus(`Sincronizando ${leagueName} con Biwenger...`);
@@ -8847,28 +8968,38 @@ const syncSelectedLeagueWithBiwenger = async (options = {}) => {
       ? preferredLeagueId === currentLeagueId
       : normalize(state.biwenger.leagueName) === normalize(leagueName);
     let payload = { leagueName };
-    if (!alreadySelected) {
+    if (preferredLeagueId > 0 && (!alreadySelected || !state.biwenger.connected || biwengerLeagueSwitch)) {
+      const selected = await ensureBiwengerLeague();
+      if (!selected || state.biwenger.contextGeneration !== generation) return false;
+      payload = selected;
+    } else if (!alreadySelected) {
       const response = await apiFetch("/api/biwenger/switch-league", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ preferredLeagueName: leagueName, preferredLeagueId })
       });
       payload = await response.json().catch(() => ({}));
+      if (state.biwenger.contextGeneration !== generation) return false;
       throwIfDataSyncCancelled();
       if (!response.ok) throw new Error(payload.error || "No se pudo cambiar la liga activa de Biwenger.");
-      if (preferredLeagueId > 0 && Number(payload.leagueId || 0) !== preferredLeagueId) {
-        throw new Error("Biwenger ha seleccionado otra liga.");
-      }
       applyBiwengerSession(payload);
       if (isNativeRuntime() && window.RadarLocalFirst && payload.mobileCredential) {
         await window.RadarLocalFirst.setSecure(BIWENGER_SESSION_KEY, payload.mobileCredential);
       }
-      if (payload.competition) {
-        state.competition = biwengerCompetitionToLocal(payload.competition);
-        if (activeLeague()) activeLeague().competition = state.competition;
-        if (qs("#competition-select")) qs("#competition-select").value = state.competition;
-        syncCompetitionControl();
-      }
+    }
+    if (payload.competition) {
+      state.competition = biwengerCompetitionToLocal(payload.competition);
+      if (activeLeague()) activeLeague().competition = state.competition;
+      if (qs("#competition-select")) qs("#competition-select").value = state.competition;
+      syncCompetitionControl();
+    }
+    if (isFantasyLeague()) {
+      const success = await loadFantasyTeam({ force: true });
+      if (!success) throw new Error("No se pudo actualizar la alineación Fantasy.");
+      const message = `${payload.leagueName || leagueName}: alineación disponible.`;
+      setBiwengerStatus(message, "ready");
+      setLeagueStatus(message);
+      return { success: true, unchanged: false, changed: true, signatures: {} };
     }
     const importPart = (kind) => importFromBiwenger(kind, {
       deferFollowUp: true,
@@ -8998,8 +9129,8 @@ const runAutomaticSync = async ({ force = false, reason = "auto" } = {}) => {
   }
   state.autoSync.running = true;
   state.autoSync.status = "running";
-  beginDataSync(reason === "startup" ? "Cargando mercado, equipo, partidos y fuentes..." : "Sincronizando los datos de la liga...");
-  updateDataSyncProgress(1, 4, "1 de 4 · Comprobando plantilla y mercado");
+  beginDataSync(reason === "startup" ? "Cargando los datos de la liga..." : "Sincronizando los datos de la liga...");
+  updateDataSyncProgress(1, 4, isFantasyLeague() ? "1 de 4 · Comprobando alineación" : "1 de 4 · Comprobando plantilla y mercado");
   renderDailyPlanIfVisible();
   let success = false;
   let syncResult = null;
@@ -9017,17 +9148,17 @@ const runAutomaticSync = async ({ force = false, reason = "auto" } = {}) => {
       success = Boolean(syncResult?.success);
       throwIfDataSyncCancelled();
       if (success && (!syncResult.unchanged || fullSyncDue)) {
-        updateDataSync("Plantilla y mercado disponibles. Actualizando la jornada…");
+        updateDataSync("Actualizando la jornada…");
         updateDataSyncProgress(2, 4, "2 de 4 · Actualizando próximos partidos");
         await loadLeagueFixtures(false);
         throwIfDataSyncCancelled();
         if (!fastStartup) {
-          updateDataSync("Actualizando clasificación y contexto financiero…");
+          updateDataSync("Actualizando clasificación…");
           updateDataSyncProgress(3, 4, "3 de 4 · Actualizando el centro de liga");
           await loadLeagueOverview();
           throwIfDataSyncCancelled();
           await waitForBiwengerSpacing();
-          await ensureLiveRoundForFinance(false);
+          if (!isFantasyLeague()) await ensureLiveRoundForFinance(false);
         }
       }
     } else {
@@ -9059,7 +9190,7 @@ const runAutomaticSync = async ({ force = false, reason = "auto" } = {}) => {
       signatures: syncResult?.signatures || previous?.signatures || {}
     });
     renderDailyPlanIfVisible();
-    if (!fastStartup && state.favorites.length && (!syncResult?.unchanged || fullSyncDue)) {
+    if (!fastStartup && !isFantasyLeague() && state.favorites.length && (!syncResult?.unchanged || fullSyncDue)) {
       await refreshFavoritesAll({ force: true });
     }
     await notifyDailyPlanIfNeeded();
@@ -9079,6 +9210,7 @@ const runAutomaticSync = async ({ force = false, reason = "auto" } = {}) => {
 };
 
 const placeBiwengerBid = async (form, options = {}) => {
+  if (isFantasyLeague()) return false;
   const playerId = Number(form.dataset.bidPlayerId || 0);
   const toUserId = Number(form.dataset.bidOwnerId || 0);
   const amountInput = form.querySelector(".bid-amount-input");
@@ -9144,6 +9276,7 @@ const placeBiwengerBid = async (form, options = {}) => {
 };
 
 const biwengerOperation = async (path, payload = {}, successMessage = "Operacion completada correctamente.") => {
+  if (isFantasyLeague()) throw new Error("Esta operación no está disponible en una liga Fantasy.");
   setLeagueOperationStatus("Procesando operacion en Biwenger...", "busy");
   const response = await apiFetch(path, {
     method: "POST",
@@ -9662,7 +9795,7 @@ const renderBiwengerOperations = () => {
 };
 
 const loadBiwengerOperations = async (showFeedback = true) => {
-  if (!state.biwenger.connected) return false;
+  if (isFantasyLeague() || !state.biwenger.connected) return false;
   const leagueId = state.activeLeagueId;
   const generation = state.biwenger.contextGeneration;
   const stillCurrent = () => leagueId === state.activeLeagueId && generation === state.biwenger.contextGeneration;
@@ -9744,6 +9877,7 @@ const renderLeagueOverview = () => {
   const myRow = rows.find((row) => row.isMe) || null;
   const updatedAt = state.leagueOverview?.updatedAt ? formatActivityDate(state.leagueOverview.updatedAt) : "";
   const leagueVisual = activeLeagueVisual();
+  const fantasy = isFantasyLeague();
   if (summary) {
     summary.innerHTML = rows.length ? `
       <div class="league-summary-brand">
@@ -9775,11 +9909,11 @@ const renderLeagueOverview = () => {
       ${renderEntityAvatar(row, "sm standing-avatar")}
       <span class="standing-main">
         <b>${escapeHtml(row.name)}${row.isMe ? " (tú)" : ""}</b>
-        <small>
+        ${fantasy ? "" : `<small>
           ${Number.isFinite(Number(row.teamValue)) && Number(row.teamValue) > 0 ? `Valor ${formatFinanceMoney(Number(row.teamValue))}` : "Valor oculto"}
           ${Number.isFinite(Number(row.cash)) ? ` · Caja ${formatFinanceMoney(Number(row.cash))}` : ""}
           ${Number.isFinite(Number(row.dailyIncrease)) && Number(row.dailyIncrease) !== 0 ? ` · Reval. ${formatFinanceMoney(Number(row.dailyIncrease))}` : ""}
-        </small>
+        </small>`}
       </span>
       <span class="standing-points">
         <b>${Number(row.points || 0).toLocaleString("es-ES")} pts</b>
@@ -10471,23 +10605,12 @@ const loadLeagueFixtures = async (showFeedback = true, options = {}) => {
     if (state.biwenger.authenticated && biwengerLeagueId > 0) {
       if (Number(state.biwenger.leagueId || 0) !== biwengerLeagueId
         || fixtureCompetitionFamily(state.biwenger.competition) !== fixtureCompetitionFamily(exactCompetitionSlug)) {
-        const switchResponse = await apiFetch("/api/biwenger/switch-league", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ preferredLeagueId: biwengerLeagueId })
-        });
-        const switchPayload = await switchResponse.json().catch(() => ({}));
+        const switchPayload = await ensureBiwengerLeague({ force: true });
         if (!stillCurrent()) return false;
-        if (!switchResponse.ok) throw new Error(switchPayload.error || "No se pudo seleccionar la competición de esta liga en Biwenger.");
-        if (Number(switchPayload.leagueId || 0) !== biwengerLeagueId
+        if (Number(switchPayload?.leagueId || 0) !== biwengerLeagueId
           || fixtureCompetitionFamily(switchPayload.competition) !== fixtureCompetitionFamily(exactCompetitionSlug)) {
           throw new Error("Biwenger ha seleccionado otra liga o competición.");
         }
-        applyBiwengerSession(switchPayload);
-        if (isNativeRuntime() && window.RadarLocalFirst && switchPayload.mobileCredential) {
-          await window.RadarLocalFirst.setSecure(BIWENGER_SESSION_KEY, switchPayload.mobileCredential);
-        }
-        if (!stillCurrent()) return false;
       }
       endpoint = "/api/biwenger/fixtures";
     }
@@ -10680,15 +10803,21 @@ const refreshBiwengerOperationalContext = ({ operations = true, liveRound = true
 
 const loadLeagueOverview = async () => {
   const standings = qs("#league-standings");
+  if (isFantasyLeague() && state.biwenger.authenticated && !state.biwenger.connected) {
+    if (!await loadLeagueFixtures(false)) return false;
+  }
   if (!state.biwenger.connected) {
     standings.innerHTML = `<p class="muted-empty">Conecta Biwenger para cargar la clasificación.</p>`;
     return false;
   }
-  setLeagueOperationStatus("Actualizando clasificacion y centro operativo...", "busy");
+  const fantasy = isFantasyLeague();
+  const generation = state.biwenger.contextGeneration;
+  setLeagueOperationStatus(fantasy ? "Actualizando clasificación…" : "Actualizando clasificacion y centro operativo...", "busy");
   standings.innerHTML = `<p class="muted-empty">Cargando clasificación...</p>`;
   try {
     const response = await apiFetch("/api/biwenger/league");
     const payload = await response.json().catch(() => ({}));
+    if (state.biwenger.contextGeneration !== generation) return false;
     if (!response.ok) throw new Error(payload.error || "No se pudo cargar la clasificación");
     state.leagueOverview = payload;
     if (activeLeague()) {
@@ -10699,9 +10828,12 @@ const loadLeagueOverview = async () => {
       renderLeagueIdentity();
     }
     renderLeagueOverview();
-    await waitForBiwengerSpacing();
-    await loadBiwengerOperations();
-    setLeagueOperationStatus("Clasificacion y centro operativo actualizados.", "ready");
+    if (!fantasy) {
+      await waitForBiwengerSpacing();
+      if (state.biwenger.contextGeneration !== generation) return false;
+      await loadBiwengerOperations();
+    }
+    setLeagueOperationStatus(fantasy ? "Clasificación actualizada." : "Clasificacion y centro operativo actualizados.", "ready");
     return true;
   } catch (error) {
     standings.innerHTML = `<p class="muted-empty">${escapeHtml(error.message)}</p>`;
@@ -10713,7 +10845,8 @@ const loadLeagueOverview = async () => {
 const loadRivalTeam = async (userId) => {
   const target = qs("#rival-team");
   if (!userId) return;
-  setLeagueOperationStatus("Cargando plantilla, puntuaciones y clausulas del rival...", "busy");
+  const fantasy = isFantasyLeague();
+  setLeagueOperationStatus(fantasy ? "Cargando la alineación visible del rival…" : "Cargando plantilla, puntuaciones y clausulas del rival...", "busy");
   target.innerHTML = `<p class="muted-empty">Cargando plantilla rival...</p>`;
   try {
     const response = await apiFetch("/api/biwenger/rival-team", {
@@ -10770,7 +10903,7 @@ const loadRivalTeam = async (userId) => {
       .sort((a, b) => b.gap - a.gap)[0];
     const analysis = buildRivalAnalysis(players, payload.teamValue, weakest, { ...payload, sourceDiagnostics });
     state.rivalProfiles[String(payload.userId || userId)] = { ...analysis, name: payload.name || "Rival", updatedAt: new Date().toISOString(), weakestPosition: weakest?.position || null };
-    qs("#rival-intelligence").innerHTML = renderRivalAnalysis(analysis);
+    qs("#rival-intelligence").innerHTML = fantasy ? "" : renderRivalAnalysis(analysis);
     target.innerHTML = players.length ? players.map((player) => `
       <div class="mini-player-row rival-player-row">
         ${renderPlayerMedia(player, "sm")}
@@ -13300,7 +13433,7 @@ const operationSimulation = (sales = [], purchases = []) => {
 };
 const renderDecisionHub = () => {
   const target = qs("#home-decision-hub");
-  if (!target || !state.auth.authenticated) return;
+  if (!target || !state.auth.authenticated || isFantasyLeague()) return;
   const market = platformUserCanAccess("market"), team = platformUserCanAccess("team");
   if (!market && !team) { target.innerHTML = ""; return; }
   const context = decisionContextKey();
@@ -13373,7 +13506,8 @@ const renderDecisionHub = () => {
 const renderHome = () => {
   const container = qs("#home-view");
   if (!container) return;
-  renderDecisionHub();
+  const fantasy = isFantasyLeague();
+  if (!fantasy) renderDecisionHub();
   const now = new Date();
   const dateLabel = qs("#home-date-label");
   if (dateLabel) dateLabel.textContent = now.toLocaleDateString("es-ES", {
@@ -13406,6 +13540,7 @@ const renderHome = () => {
   const rank = Number(myStanding?.rank || myStanding?.position || myStanding?.provisionalRank || 0);
   if (qs("#home-position")) qs("#home-position").textContent = canHomeLeague && rank > 0 ? `${rank}.º` : "—";
 
+  if (fantasy) return;
   const candidates = canHomeMarket && state.players.length ? marketTopCandidates(filteredPlayers(), 3) : [];
   const primary = candidates[0] || null;
   const title = qs("#home-action-title");
@@ -13577,6 +13712,455 @@ const renderLineupPitch = (groups, options = {}) => {
   `;
 };
 
+const fantasyTeamEditor = {
+  key: "",
+  request: null,
+  context: null,
+  drafts: new Map(),
+  busy: false,
+  message: "",
+  picker: null
+};
+const fantasyPositionNames = { PT: "Portería", DF: "Defensa", MC: "Centrocampo", DL: "Delantera" };
+const closeFantasyPlayerPicker = () => {
+  const dialog = qs("#fantasy-player-picker");
+  if (dialog?.open) dialog.close();
+};
+const fantasyDraftScope = () => isFantasyLeague()
+  ? `${state.auth.user?.id || ""}:${state.biwenger.userId || ""}:${state.activeLeagueId}:${activeLeague().biwengerLeagueId}`
+  : "";
+const fantasyTeamKey = () => isFantasyLeague() ? `${fantasyDraftScope()}:${state.biwenger.contextGeneration}` : "";
+const fantasyRoundKey = (context) => `${fantasyDraftScope()}:${context.roundId}`;
+const fantasyRoundDraft = (context) => fantasyTeamEditor.drafts.get(fantasyRoundKey(context));
+const fantasyStatus = (message) => {
+  fantasyTeamEditor.message = message;
+  const status = qs("#fantasy-team-status");
+  if (status) status.textContent = message;
+};
+const fantasySlots = (formation) => {
+  const counts = String(formation || "").split("-").map(Number);
+  if (counts.length !== 3 || counts.some((n) => !Number.isInteger(n) || n < 0)
+    || counts.reduce((total, n) => total + n, 0) !== 10) return [];
+  return ["PT", ...counts.flatMap((n, i) => Array(n).fill(["DF", "MC", "DL"][i]))];
+};
+const fantasyPositionsFor = (player, rules) => {
+  const positions = rules.multiPosition && Array.isArray(player.positions)
+    ? [player.position, ...player.positions]
+    : [player.position];
+  return positions.map((position) => position === "POR" ? "PT" : position);
+};
+const fantasyPlayerId = (id) => id ? String(id) : null;
+const fantasyDraftFrom = (lineup, rules) => {
+  const formationName = rules.formations.includes(lineup?.formationName) ? lineup.formationName : rules.formations[0];
+  const substituteIds = {};
+  if (rules.reservesEnabled) Object.keys(fantasyPositionNames).forEach((position) => {
+    const id = fantasyPlayerId(lineup?.substituteIds?.[position] ?? (position === "PT" ? lineup?.substituteIds?.POR : null));
+    if (id) substituteIds[position] = id;
+  });
+  return {
+    formationName,
+    playerIds: fantasySlots(formationName).map((_, index) => fantasyPlayerId(lineup?.playerIds?.[index])),
+    captainId: rules.captainEnabled ? fantasyPlayerId(lineup?.captainId) : null,
+    strikerId: rules.strikerEnabled ? fantasyPlayerId(lineup?.strikerId) : null,
+    substituteIds
+  };
+};
+const fantasyRoleEligible = (player, position, rules, role) => {
+  const limit = rules[`${role}MaxValue`];
+  const allowed = rules[`${role}Positions`];
+  return player && (!Array.isArray(allowed) || allowed.includes(position))
+    && (limit == null || Number(player.marketValue) <= Number(limit));
+};
+const fantasyCurrentContext = () => fantasyTeamEditor.key === fantasyTeamKey() ? fantasyTeamEditor.context : null;
+const fantasyRoundName = (round) => round.name || round.roundName || `Jornada ${round.id || round.roundId}`;
+const fantasyContextEditable = (context) => context.editable !== false && context.canEdit !== false;
+const fantasyValidation = (context, lineup) => {
+  const engine = window.FantasyLineupEngine;
+  return engine?.validateLineup(lineup, context.players, context.rules)
+    || { errors: ["El editor no se ha cargado. Vuelve a abrir la aplicación."], totalValue: 0, playerCount: 0 };
+};
+
+const renderFantasyTeam = () => {
+  const editor = qs("#fantasy-team-editor");
+  if (!editor) return;
+  const context = fantasyCurrentContext();
+  qs("#fantasy-team-refresh").disabled = Boolean(fantasyTeamEditor.request || fantasyTeamEditor.busy);
+  qs("#fantasy-team-status").textContent = fantasyTeamEditor.message;
+  if (!context) {
+    editor.innerHTML = "";
+    return;
+  }
+  const focus = editor.contains(document.activeElement) ? document.activeElement.id : "";
+  const record = fantasyRoundDraft(context);
+  const lineup = record.lineup;
+  const rules = context.rules;
+  const slots = fantasySlots(lineup.formationName);
+  const { errors, totalValue, playerCount } = fantasyValidation(context, lineup);
+  const busy = fantasyTeamEditor.busy || Boolean(fantasyTeamEditor.request);
+  const editable = fantasyContextEditable(context);
+  const disabled = busy || !editable ? "disabled" : "";
+  const availableRoles = (role) => {
+    const id = lineup[`${role}Id`];
+    return lineup.playerIds.map((playerId, index) => {
+      const player = context.playersById.get(playerId);
+      if (!fantasyRoleEligible(player, slots[index], rules, role)) return "";
+      return `<option value="${escapeHtml(playerId)}" ${id === playerId ? "selected" : ""}>${escapeHtml(player.name)}</option>`;
+    }).join("");
+  };
+  const slot = (position, index, reserve = false) => {
+    const key = reserve ? position : index;
+    const id = reserve ? lineup.substituteIds[position] : lineup.playerIds[index];
+    const player = context.playersById.get(id);
+    const label = reserve ? fantasyPositionNames[position] : `${index + 1}. ${fantasyPositionNames[position]}`;
+    return `<li class="fantasy-slot">
+      <button class="ghost-button fantasy-slot-picker" id="fantasy-${reserve ? "reserve" : "starter"}-${key}" type="button" data-fantasy-pick="${key}" ${disabled}>
+        <small>${label}</small>
+        <strong>${player ? escapeHtml(player.name) : id ? "Jugador fuera del catálogo" : "Elegir jugador"}</strong>
+        ${player ? `<small>${escapeHtml(player.team || "")} · ${formatFinanceMoney(player.marketValue)}</small>` : ""}
+      </button>
+      ${id ? `<button class="ghost-button fantasy-slot-remove" type="button" data-fantasy-remove="${key}" aria-label="Quitar ${escapeHtml(player?.name || "jugador")} de ${label}" ${disabled}>×</button>` : ""}
+    </li>`;
+  };
+  const roleLabel = (label, key) => `${label}${rules[`${key}MaxValue`] != null ? ` hasta ${formatFinanceMoney(rules[`${key}MaxValue`])}` : ""}`;
+  editor.innerHTML = `
+    <div class="fantasy-controls">
+      ${context.rounds.length > 1 ? `<label>Jornada<select id="fantasy-round-select" ${busy ? "disabled" : ""}>${context.rounds.map((round) => {
+        const id = String(round.id || round.roundId);
+        return `<option value="${escapeHtml(id)}" ${id === String(context.roundId) ? "selected" : ""}>${escapeHtml(fantasyRoundName(round))}</option>`;
+      }).join("")}</select></label>` : `<strong>${escapeHtml(context.roundName || `Jornada ${context.roundId}`)}</strong>`}
+      <label>Formación<select id="fantasy-formation" ${disabled}>${rules.formations.map((name) => `<option value="${escapeHtml(name)}" ${name === lineup.formationName ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label>
+      <button class="ghost-button" id="fantasy-draft" type="button" ${disabled}>Alineación automática</button>
+    </div>
+    <dl class="fantasy-metrics">
+      <div><dt>Presupuesto usado</dt><dd>${formatFinanceMoney(totalValue)} / ${formatFinanceMoney(rules.budget)}</dd></div>
+      <div><dt>Titulares</dt><dd>${lineup.playerIds.filter(Boolean).length} / 11</dd></div>
+      <div><dt>Jugadores totales</dt><dd>${playerCount} / ${rules.maxPlayers}</dd></div>
+    </dl>
+    ${context.preservedCoach ? `<p class="fantasy-rule-summary">Entrenador incluido: ${escapeHtml(context.preservedCoach.name)} · ${formatFinanceMoney(context.preservedCoach.marketValue)}</p>` : ""}
+    <p class="fantasy-rule-summary">${[
+      rules.multiPosition ? "Posiciones alternativas permitidas" : "Solo posición principal",
+      rules.maxPlayersPerClub != null ? `Hasta ${rules.maxPlayersPerClub} por club` : "",
+      rules.maxChanges != null ? `Hasta ${rules.maxChanges} cambios` : "",
+      rules.reservesEnabled ? "Suplentes opcionales" : ""
+    ].filter(Boolean).join(" · ")}</p>
+    <h4>Once titular</h4>
+    <ol class="fantasy-slots">${slots.map((position, index) => slot(position, index)).join("")}</ol>
+    ${rules.reservesEnabled ? `<h4>Suplentes</h4><ul class="fantasy-slots">${Object.keys(fantasyPositionNames).map((position, index) => slot(position, index, true)).join("")}</ul>` : ""}
+    ${rules.captainEnabled || rules.strikerEnabled ? `<div class="fantasy-controls fantasy-roles">
+      ${rules.captainEnabled ? `<label>${roleLabel("Capitán", "captain")}<select id="fantasy-captain" ${disabled}><option value="">Sin capitán</option>${availableRoles("captain")}</select></label>` : ""}
+      ${rules.strikerEnabled ? `<label>${roleLabel("Ariete", "striker")}<select id="fantasy-striker" ${disabled}><option value="">Sin ariete</option>${availableRoles("striker")}</select></label>` : ""}
+    </div>` : ""}
+    ${record.sourcesText ? `<p class="fantasy-rule-summary">${escapeHtml(record.sourcesText)}</p>` : ""}
+    <div class="fantasy-validation" aria-live="polite">
+      ${errors.length ? `<ul>${errors.map((error) => `<li>${escapeHtml(error)}</li>`).join("")}</ul>` : editable ? "<p>Alineación válida.</p>" : ""}
+    </div>
+    <button class="primary-button" id="fantasy-submit" type="button" ${disabled || errors.length || !record.dirty ? "disabled" : ""}>Enviar a Biwenger</button>`;
+  if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+};
+
+const loadFantasyTeam = async ({ force = false, roundId = null } = {}) => {
+  const key = fantasyTeamKey();
+  if (!key || !platformUserCanAccess("team")) return false;
+  if (key !== fantasyTeamEditor.key) {
+    closeFantasyPlayerPicker();
+    Object.assign(fantasyTeamEditor, { key, request: null, context: null, busy: false, picker: null });
+  }
+  if (!state.biwenger.authenticated) {
+    fantasyTeamEditor.request = null;
+    fantasyTeamEditor.context = null;
+    fantasyStatus("Conecta tu cuenta de Biwenger desde Ajustes para cargar esta jornada.");
+    renderFantasyTeam();
+    return false;
+  }
+  const leagueId = Number(activeLeague().biwengerLeagueId);
+  const staleSwitchPending = biwengerLeagueSwitch && biwengerLeagueSwitch.generation !== state.biwenger.contextGeneration;
+  if (staleSwitchPending || !state.biwenger.connected || Number(state.biwenger.leagueId) !== leagueId) {
+    const generation = state.biwenger.contextGeneration;
+    fantasyStatus("Seleccionando esta liga en Biwenger…");
+    renderFantasyTeam();
+    try {
+      const selected = await ensureBiwengerLeague();
+      if (!selected || state.biwenger.contextGeneration !== generation || !isFantasyLeague()) return false;
+      return loadFantasyTeam({ force, roundId });
+    } catch (error) {
+      if (state.biwenger.contextGeneration === generation && isFantasyLeague()) {
+        fantasyStatus(error.message || "No se pudo seleccionar la liga de Biwenger.");
+      }
+      return false;
+    }
+  }
+  if (fantasyTeamEditor.request) return fantasyTeamEditor.request;
+  if (fantasyTeamEditor.busy) return Boolean(fantasyTeamEditor.context);
+  if (!force && !roundId && fantasyTeamEditor.context) {
+    renderFantasyTeam();
+    return true;
+  }
+  const parameters = new URLSearchParams({ leagueId });
+  if (roundId) parameters.set("roundId", roundId);
+  fantasyStatus("Cargando la jornada y los jugadores de Biwenger…");
+  const request = (async () => {
+    try {
+      const response = await apiFetch(`/api/biwenger/fantasy-team?${parameters}`);
+      const payload = await response.json().catch(() => ({}));
+      if (fantasyTeamKey() !== key || fantasyTeamEditor.request !== request || !state.biwenger.authenticated) return false;
+      if (!response.ok) throw new Error(payload.error || "No se pudo cargar la jornada de Biwenger.");
+      if (Number(payload.leagueId) !== leagueId || !payload.roundId || (roundId && String(payload.roundId) !== String(roundId))
+        || !Array.isArray(payload.players) || !Array.isArray(payload.rules?.formations)) {
+        throw new Error("Biwenger no devolvió una jornada válida para esta liga.");
+      }
+      const rules = { ...payload.rules, formations: payload.rules.formations.filter((formation) => fantasySlots(formation).length === 11) };
+      if (!rules.formations.length) throw new Error("Biwenger no devolvió formaciones válidas para esta liga.");
+      const context = {
+        ...payload, rules,
+        rounds: Array.isArray(payload.rounds) ? payload.rounds : [],
+        playersById: new Map(payload.players.map((player) => [String(player.id), player]))
+      };
+      const draftKey = fantasyRoundKey(context);
+      const previous = fantasyTeamEditor.drafts.get(draftKey);
+      if (!previous?.dirty) {
+        fantasyTeamEditor.drafts.set(draftKey, { lineup: fantasyDraftFrom(payload.lineup, rules), dirty: false });
+      } else {
+        previous.lineup = fantasyDraftFrom(previous.lineup, rules);
+      }
+      fantasyTeamEditor.context = context;
+      fantasyStatus(!fantasyContextEditable(context) ? "Esta jornada ya no admite cambios."
+        : previous?.dirty ? "Borrador pendiente de enviar."
+          : payload.lineup ? "Alineación cargada desde Biwenger." : "Elige los jugadores o genera una propuesta.");
+      return true;
+    } catch (error) {
+      if (fantasyTeamKey() === key && fantasyTeamEditor.request === request) {
+        fantasyStatus(error.message || "No se pudo cargar la alineación.");
+      }
+      return false;
+    } finally {
+      if (fantasyTeamEditor.request === request) {
+        fantasyTeamEditor.request = null;
+        if (fantasyTeamKey() === key) renderFantasyTeam();
+      }
+    }
+  })();
+  fantasyTeamEditor.request = request;
+  renderFantasyTeam();
+  return request;
+};
+
+const updateFantasyDraft = (context, lineup) => {
+  const slots = fantasySlots(lineup.formationName);
+  ["captain", "striker"].forEach((role) => {
+    const id = lineup[`${role}Id`];
+    const index = lineup.playerIds.indexOf(id);
+    if (!id || index < 0 || !fantasyRoleEligible(context.playersById.get(id), slots[index], context.rules, role)) {
+      lineup[`${role}Id`] = null;
+    }
+  });
+  const record = fantasyRoundDraft(context);
+  record.lineup = lineup;
+  record.dirty = true;
+  fantasyStatus("Borrador pendiente de enviar.");
+  renderFantasyTeam();
+};
+
+const renderFantasyPlayerPicker = () => {
+  const picker = fantasyTeamEditor.picker;
+  const context = fantasyCurrentContext();
+  if (!picker || picker.context !== context) return;
+  const lineup = fantasyRoundDraft(context).lineup;
+  const occupied = new Set([...lineup.playerIds, ...Object.values(lineup.substituteIds)]);
+  const current = picker.reserve ? lineup.substituteIds[picker.slot] : lineup.playerIds[picker.slot];
+  occupied.delete(current);
+  const position = qs("#fantasy-player-position").value;
+  const query = normalize(qs("#fantasy-player-search").value);
+  const matches = context.players.filter((player) => {
+    const eligible = fantasyPositionsFor(player, context.rules);
+    return player.selectable !== false && !occupied.has(String(player.id)) && eligible.includes(picker.position)
+      && (!position || eligible.includes(position))
+      && (!query || normalize(`${player.name} ${player.team || ""}`).includes(query));
+  }).sort((a, b) => Number(b.score || 0) - Number(a.score || 0) || a.name.localeCompare(b.name, "es"));
+  qs("#fantasy-picker-count").textContent = matches.length
+    ? `${Math.min(matches.length, picker.limit)} de ${matches.length} jugadores disponibles`
+    : "No hay jugadores que coincidan con los filtros.";
+  qs("#fantasy-player-list").innerHTML = matches.slice(0, picker.limit).map((player) => `
+    <li><button class="ghost-button fantasy-player-result" type="button" data-fantasy-player="${escapeHtml(String(player.id))}">
+      <span><strong>${escapeHtml(player.name)}</strong><small>${escapeHtml(player.team || "Sin club")} · ${escapeHtml(fantasyPositionsFor(player, context.rules).join(" / "))}</small></span>
+      <strong>${formatFinanceMoney(player.marketValue)}</strong>
+    </button></li>`).join("");
+  qs("#fantasy-player-more").hidden = matches.length <= picker.limit;
+};
+
+const generateFantasyDraft = async (context) => {
+  const stillCurrent = () => fantasyCurrentContext() === context && state.biwenger.authenticated;
+  fantasyTeamEditor.busy = true;
+  fantasyStatus("Consultando previsiones y preparando la alineación…");
+  renderFantasyTeam();
+  let signals = {};
+  let sourcesText = "No hay previsiones externas disponibles para esta jornada. Propuesta calculada con los datos de Biwenger.";
+  try {
+    const parameters = new URLSearchParams({ leagueId: context.leagueId, roundId: context.roundId });
+    const response = await apiFetch(`/api/biwenger/fantasy-sources?${parameters}`);
+    const result = await response.json().catch(() => ({}));
+    if (response.ok && String(result.roundId) === String(context.roundId)) {
+      signals = result.signals || {};
+      const matchedSources = (Array.isArray(result.sources) ? result.sources : []).filter((source) => Number(source.matched) > 0);
+      if (matchedSources.length) {
+        const summaries = matchedSources.map((source) => `${source.name} (${source.matched} jugadores)`);
+        sourcesText = `Previsiones consultadas: ${summaries.join(", ")}. Para el resto se usan datos de Biwenger.`;
+      }
+    }
+  } catch (error) {
+    // Biwenger's own player data can still power the draft.
+  }
+  if (!stillCurrent()) return;
+  try {
+    await yieldToInterface();
+    if (!stillCurrent()) return;
+    const draft = window.FantasyLineupEngine?.recommendLineup(context.players, context.rules, signals);
+    if (!draft) throw new Error("No se encontró un once válido con el presupuesto y las reglas de esta jornada.");
+    const record = fantasyRoundDraft(context);
+    record.sourcesText = sourcesText;
+    updateFantasyDraft(context, fantasyDraftFrom(draft, context.rules));
+    fantasyStatus("Propuesta lista. Puedes modificarla antes de enviarla.");
+  } catch (error) {
+    fantasyStatus(error.message || "No se pudo preparar una propuesta.");
+  } finally {
+    if (stillCurrent()) {
+      fantasyTeamEditor.busy = false;
+      renderFantasyTeam();
+    }
+  }
+};
+
+const sendFantasyLineup = async (context) => {
+  const record = fantasyRoundDraft(context);
+  if (!record.dirty || !fantasyContextEditable(context) || fantasyValidation(context, record.lineup).errors.length) return;
+  const stillCurrent = () => fantasyCurrentContext() === context && state.biwenger.authenticated;
+  fantasyTeamEditor.busy = true;
+  fantasyStatus("Enviando la alineación a Biwenger…");
+  renderFantasyTeam();
+  try {
+    const response = await apiFetch("/api/biwenger/fantasy-team", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ leagueId: context.leagueId, roundId: context.roundId, lineup: record.lineup })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!stillCurrent()) return;
+    if (!response.ok || payload.ok !== true || String(payload.leagueId) !== String(context.leagueId)
+      || String(payload.roundId) !== String(context.roundId)) {
+      throw new Error(payload.error || "Biwenger no confirmó el envío para esta jornada.");
+    }
+    record.dirty = false;
+    if (payload.lineup) record.lineup = fantasyDraftFrom(payload.lineup, context.rules);
+    fantasyStatus(`Alineación enviada a Biwenger · ${context.roundName || `Jornada ${context.roundId}`}.`);
+  } catch (error) {
+    if (stillCurrent()) fantasyStatus(error.message || "No se pudo enviar la alineación. El borrador sigue disponible.");
+  } finally {
+    if (stillCurrent()) {
+      fantasyTeamEditor.busy = false;
+      renderFantasyTeam();
+    }
+  }
+};
+
+const initFantasyTeamEvents = () => {
+  const editor = qs("#fantasy-team-editor");
+  const dialog = qs("#fantasy-player-picker");
+  qs("#fantasy-team-refresh")?.addEventListener("click", () => void loadFantasyTeam({ force: true }));
+  const canEdit = (context) => context && fantasyContextEditable(context) && !fantasyTeamEditor.busy && !fantasyTeamEditor.request;
+  editor?.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    const context = fantasyCurrentContext();
+    if (!button || !canEdit(context)) return;
+    if (button.id === "fantasy-draft") {
+      const record = fantasyRoundDraft(context);
+      if (record.dirty && !window.confirm("¿Reemplazar el borrador por una propuesta nueva?")) return;
+      void generateFantasyDraft(context);
+    }
+    if (button.id === "fantasy-submit") void sendFantasyLineup(context);
+    const key = button.dataset.fantasyPick ?? button.dataset.fantasyRemove;
+    if (key == null) return;
+    const reserve = Object.hasOwn(fantasyPositionNames, key);
+    const slot = reserve ? key : Number(key);
+    const lineup = fantasyDraftFrom(fantasyRoundDraft(context).lineup, context.rules);
+    if (button.dataset.fantasyRemove != null) {
+      if (reserve) delete lineup.substituteIds[slot];
+      else lineup.playerIds[slot] = null;
+      updateFantasyDraft(context, lineup);
+      qs(`#fantasy-${reserve ? "reserve" : "starter"}-${slot}`)?.focus();
+      return;
+    }
+    const position = reserve ? slot : fantasySlots(lineup.formationName)[slot];
+    fantasyTeamEditor.picker = { context, position, reserve, slot, limit: 30, opener: button.id };
+    qs("#fantasy-picker-title").textContent = `${reserve ? "Suplente" : "Titular"} · ${fantasyPositionNames[position]}`;
+    qs("#fantasy-player-search").value = "";
+    qs("#fantasy-player-position").value = position;
+    renderFantasyPlayerPicker();
+    dialog.showModal();
+    qs("#fantasy-player-search").focus();
+  });
+  editor?.addEventListener("change", (event) => {
+    const context = fantasyCurrentContext();
+    const { id, value } = event.target;
+    if (!context || fantasyTeamEditor.request || fantasyTeamEditor.busy) return;
+    if (id === "fantasy-round-select") {
+      void loadFantasyTeam({ roundId: value });
+      return;
+    }
+    if (!canEdit(context)) return;
+    const lineup = fantasyDraftFrom(fantasyRoundDraft(context).lineup, context.rules);
+    if (id === "fantasy-formation") {
+      const oldSlots = fantasySlots(lineup.formationName);
+      const remaining = lineup.playerIds.filter(Boolean);
+      const newSlots = fantasySlots(value);
+      const newPlayers = newSlots.map((position) => {
+        const index = remaining.findIndex((playerId) => oldSlots[lineup.playerIds.indexOf(playerId)] === position);
+        return index < 0 ? null : remaining.splice(index, 1)[0];
+      });
+      newPlayers.forEach((playerId, index) => {
+        if (playerId) return;
+        const compatible = remaining.findIndex((candidate) => {
+          const player = context.playersById.get(candidate);
+          return player && fantasyPositionsFor(player, context.rules).includes(newSlots[index]);
+        });
+        if (compatible >= 0) newPlayers[index] = remaining.splice(compatible, 1)[0];
+      });
+      lineup.formationName = value;
+      lineup.playerIds = newPlayers;
+    } else if (id === "fantasy-captain" || id === "fantasy-striker") {
+      const captain = id === "fantasy-captain";
+      lineup[captain ? "captainId" : "strikerId"] = value || null;
+      const other = captain ? "strikerId" : "captainId";
+      if (value && lineup[other] === value) lineup[other] = null;
+    } else return;
+    updateFantasyDraft(context, lineup);
+  });
+  const filter = () => {
+    if (fantasyTeamEditor.picker) fantasyTeamEditor.picker.limit = 30;
+    renderFantasyPlayerPicker();
+  };
+  qs("#fantasy-player-search")?.addEventListener("input", filter);
+  qs("#fantasy-player-position")?.addEventListener("change", filter);
+  qs("#fantasy-player-more")?.addEventListener("click", () => {
+    if (fantasyTeamEditor.picker) fantasyTeamEditor.picker.limit += 30;
+    renderFantasyPlayerPicker();
+  });
+  qs("#fantasy-player-list")?.addEventListener("click", (event) => {
+    const playerId = event.target.closest("[data-fantasy-player]")?.dataset.fantasyPlayer;
+    const picker = fantasyTeamEditor.picker;
+    const context = fantasyCurrentContext();
+    if (!playerId || !picker || picker.context !== context || !canEdit(context)) return;
+    const lineup = fantasyDraftFrom(fantasyRoundDraft(context).lineup, context.rules);
+    if (picker.reserve) lineup.substituteIds[picker.slot] = playerId;
+    else lineup.playerIds[picker.slot] = playerId;
+    updateFantasyDraft(context, lineup);
+    dialog.close();
+  });
+  dialog?.addEventListener("close", () => {
+    const picker = fantasyTeamEditor.picker;
+    fantasyTeamEditor.picker = null;
+    if (picker?.context === fantasyCurrentContext()) document.getElementById(picker.opener)?.focus();
+  });
+};
+
 const openView = (viewName) => {
   if (!platformUserCanAccess(viewName)) return;
   qsa(".nav-item, .mobile-nav-item[data-view]").forEach((item) => item.classList.toggle("active", item.dataset.view === viewName));
@@ -13589,10 +14173,13 @@ const openView = (viewName) => {
   if (viewName === "home") {
     renderHome();
   } else if (viewName === "team") {
-    if (!renderedComponents.has("team")) renderTeam();
-    if (!renderedComponents.has("lineup")) renderLineup();
-    if (state.biwenger.connected) void loadCurrentRoundPoints(false);
-    if (state.teamPlayers.length && !state.teamNews.length && !state.teamNewsLoading) void refreshTeamNews({ silent: true });
+    if (isFantasyLeague()) void loadFantasyTeam();
+    else {
+      if (!renderedComponents.has("team")) renderTeam();
+      if (!renderedComponents.has("lineup")) renderLineup();
+      if (state.biwenger.connected) void loadCurrentRoundPoints(false);
+      if (state.teamPlayers.length && !state.teamNews.length && !state.teamNewsLoading) void refreshTeamNews({ silent: true });
+    }
   } else if (viewName === "market") {
     if (!renderedComponents.has("market")) renderTable();
   } else if (viewName === "favorites") {
@@ -13617,6 +14204,7 @@ const openView = (viewName) => {
 };
 
 const openLeaguePanel = (panelName) => {
+  if (isFantasyLeague() && fantasyMarketPanels.has(panelName)) panelName = "league";
   if (panelName === "live-round" && !shouldShowExperimentalLiveRound()) {
     panelName = "fixtures";
   }
@@ -13659,18 +14247,23 @@ const TOPBAR_VIEW_COPY = {
 };
 
 const updateTopbarForView = (viewName = activeViewName()) => {
-  const copy = viewName === "videos"
+  const fantasy = isFantasyLeague();
+  const fantasyCopy = fantasy && ({
+    team: { eyebrow: "Biwenger Fantasy", title: "Mi equipo" },
+    league: { eyebrow: "Centro de liga", title: "Jornada y clasificación" }
+  })[viewName];
+  const copy = fantasyCopy || (viewName === "videos"
     ? { eyebrow: "Contenido en vivo", title: isWorldCupLeague() ? "Mundial en vivo" : "La liga en vivo" }
-    : (TOPBAR_VIEW_COPY[viewName] || TOPBAR_VIEW_COPY.market);
+    : (TOPBAR_VIEW_COPY[viewName] || TOPBAR_VIEW_COPY.market));
   const eyebrow = qs("#topbar-eyebrow");
   const title = qs("#topbar-title");
   const subtitle = qs("#topbar-subtitle");
   if (eyebrow) eyebrow.textContent = copy.eyebrow;
   if (title) title.textContent = copy.title;
-  if (subtitle) subtitle.textContent = `${activeLeagueName() || "Mi liga"} · ${FANTASY_PROVIDER_META[leagueFantasyProvider(activeLeague()) || "local"]?.label || "Local / manual"}`;
+  if (subtitle) subtitle.textContent = `${activeLeagueName() || "Mi liga"} · ${fantasy ? "Biwenger Fantasy" : (FANTASY_PROVIDER_META[leagueFantasyProvider(activeLeague()) || "local"]?.label || "Local / manual")}`;
   qs("#refresh-sources")?.toggleAttribute("hidden", viewName !== "market");
   qs("#analyze-market")?.toggleAttribute("hidden", viewName !== "market");
-  qs("#team-alerts-button")?.toggleAttribute("hidden", !["team", "league"].includes(viewName));
+  qs("#team-alerts-button")?.toggleAttribute("hidden", fantasy || !["team", "league"].includes(viewName));
 };
 
 const renderLineupPlaceholder = (message = "Guarda tu equipo y pulsa \"Once ideal\" para calcular la alineación.") => {
@@ -14244,6 +14837,7 @@ const refreshLeagueSettingsManually = async () => {
 };
 
 const refreshDailyPlanSettingsManually = async () => {
+  if (isFantasyLeague()) return false;
   if (state.biwenger.connected) {
     await loadBiwengerOperations(false);
   }
@@ -14254,6 +14848,7 @@ const refreshDailyPlanSettingsManually = async () => {
 };
 
 const refreshTeamSettingsManually = async () => {
+  if (isFantasyLeague()) return loadFantasyTeam({ force: true });
   if (!state.biwenger.connected) {
     setTeamStatus("Conecta Biwenger para actualizar el equipo.", "error");
     return false;
@@ -14265,6 +14860,7 @@ const refreshTeamSettingsManually = async () => {
 };
 
 const refreshMarketSettingsManually = async () => {
+  if (isFantasyLeague()) return false;
   if (!state.biwenger.connected) {
     setOcrStatus("Conecta Biwenger para actualizar el mercado.", "error");
     return false;
@@ -14279,6 +14875,7 @@ const refreshMarketSettingsManually = async () => {
 const refreshSourcesSettingsManually = async () => {
   await refreshFutbolFantasyStatus();
   await refreshSourceDbStatus();
+  if (isFantasyLeague()) return;
   if (state.players.length) await enrichCurrentMarket(true);
   if (state.teamPlayers.length) await refreshTeamAlertSources();
   if (state.favorites.length) await refreshFavoritesAll({ force: true });
@@ -14362,12 +14959,16 @@ const refreshAllSettingsManually = async ({ reason = "manual" } = {}) => {
       renderLeagueSelector();
     }
     if (!state.biwenger.authenticated) {
-      setBiwengerStatus("Conecta Biwenger para que Actualizar todo pueda traer plantilla, mercado, calendario y director deportivo.", "error");
+      setBiwengerStatus("Conecta Biwenger para actualizar los datos de tu liga.", "error");
       return false;
     }
 
-    await attemptRefreshStep("Actualizando plantilla de la liga seleccionada...", "Plantilla", refreshTeamSettingsManually);
-    await attemptRefreshStep("Actualizando mercado y pujas de la liga seleccionada...", "Mercado", async () => {
+    if (isFantasyLeague()) {
+      if (platformUserCanAccess("team")) {
+        await attemptRefreshStep("Actualizando alineación de la jornada…", "Alineación", refreshTeamSettingsManually);
+      }
+    } else await attemptRefreshStep("Actualizando plantilla de la liga seleccionada...", "Plantilla", refreshTeamSettingsManually);
+    if (!isFantasyLeague()) await attemptRefreshStep("Actualizando mercado y pujas de la liga seleccionada...", "Mercado", async () => {
       if (!await refreshMarketSettingsManually()) return false;
       await loadBiwengerOperations(false);
       return true;
@@ -14381,10 +14982,10 @@ const refreshAllSettingsManually = async ({ reason = "manual" } = {}) => {
       return overviewLoaded;
     });
     await attemptRefreshStep("Actualizando fuentes deportivas...", "Fuentes deportivas", refreshSourcesSettingsManually);
-    if (platformUserCanAccess("team") && state.teamPlayers.length) {
+    if (!isFantasyLeague() && platformUserCanAccess("team") && state.teamPlayers.length) {
       await attemptRefreshStep("Actualizando noticias de los jugadores del equipo...", "Noticias del equipo", () => refreshTeamNews({ force: true }));
     }
-    await attemptRefreshStep("Actualizando director deportivo...", "Director deportivo", refreshDailyPlanSettingsManually);
+    if (!isFantasyLeague()) await attemptRefreshStep("Actualizando director deportivo...", "Director deportivo", refreshDailyPlanSettingsManually);
     if (platformUserCanAccess("favorites")) {
       await attemptRefreshStep("Actualizando favoritos y sus noticias...", "Favoritos", () => refreshFavoritesAll({ force: true }));
     }
@@ -14462,6 +15063,7 @@ const initNavigation = () => {
   qs("#mobile-sidebar-backdrop")?.addEventListener("click", closeMobileSidebar);
   qs("#home-open-market")?.addEventListener("click", () => openView("market"));
   qs("#home-open-team")?.addEventListener("click", () => openView("team"));
+  qs("#fantasy-home-open")?.addEventListener("click", () => openView("team"));
   qs("#home-action-button")?.addEventListener("click", (event) => {
     if (!platformUserCanAccess("market")) {
       openView(platformUserCanAccess("team") ? "team" : "settings");
@@ -14761,6 +15363,7 @@ const initDeviceBackupEvents = () => {
 
 const initEvents = () => {
   initDeviceBackupEvents();
+  initFantasyTeamEvents();
   ["pointerdown", "keydown", "touchstart", "wheel"].forEach((eventName) => {
     document.addEventListener(eventName, markInterfaceInteraction, { passive: true, capture: true });
   });
@@ -14768,7 +15371,7 @@ const initEvents = () => {
   const waitTokens = new WeakMap();
   document.addEventListener("click", (event) => {
     const button = event.target.closest?.("button.primary-button, button.ghost-button, button.danger-button");
-    if (!button || button.disabled) return;
+    if (!button || button.disabled || button.closest("#fantasy-team")) return;
     if (button.matches(".nav-item, .league-tab, .daily-scenario, [data-plan-mode], [data-analysis-tab], [data-market-position]")) return;
     window.clearTimeout(feedbackTimers.get(button));
     endInteractionWait(waitTokens.get(button));
@@ -14964,11 +15567,14 @@ const initEvents = () => {
     const selectedLeagueId = event.target.value;
     const localSelection = selectLocalLeague(selectedLeagueId);
     applyLeaguePayload(localSelection);
+    const generation = state.biwenger.contextGeneration;
     setLeagueStatus("Liga seleccionada. Sincronizando...");
     if (!canUseApi() || isNativeRuntime()) {
       setLeagueStatus("Liga seleccionada en este dispositivo. Usa Actualizar cuando quieras consultar datos nuevos.");
       if (startupSyncWaitingForLeagueSelection && !startupSyncCompletedForSession && startupLeagueSelectionReady()) {
         await runStartupFullRefreshIfReady();
+      } else if (isFantasyLeague() && state.biwenger.authenticated) {
+        await syncSelectedLeagueWithBiwenger({ skipEnrichment: true, skipOperations: true });
       }
       return;
     }
@@ -14980,6 +15586,7 @@ const initEvents = () => {
       });
       if (response.ok) {
         const payload = await response.json();
+        if (state.biwenger.contextGeneration !== generation) return;
         const merged = mergeLeaguePayloads(buildLocalLeaguePayload(ensureLocalLeagueDb()), payload);
         merged.activeLeagueId = selectedLeagueId;
         applyLeaguePayload(merged);
@@ -14987,6 +15594,7 @@ const initEvents = () => {
     } catch (error) {
       // The local selection remains authoritative when the server is unavailable.
     }
+    if (state.biwenger.contextGeneration !== generation) return;
     setLeagueStatus("Liga cargada desde caché. Usa Actualizar para consultar datos nuevos.");
     if (startupSyncWaitingForLeagueSelection && !startupSyncCompletedForSession && startupLeagueSelectionReady()) {
       await runStartupFullRefreshIfReady();
@@ -15295,8 +15903,9 @@ const platformStorageKey = (key) => {
   return userId ? `${key}.${userId}` : key;
 };
 
-const platformUserCanAccess = (viewName) => {
+const platformUserCanAccess = (viewName, { ignoreLeagueMode = false } = {}) => {
   if (!state.auth.authenticated) return false;
+  if (!ignoreLeagueMode && isFantasyLeague() && fantasyMarketViews.has(viewName)) return false;
   if (viewName === "admin") return state.auth.user?.role === "admin" && document.documentElement.dataset.connectionMode !== "offline";
   if (state.auth.user?.role === "admin") return true;
   const permission = PLATFORM_VIEW_PERMISSIONS[viewName];
@@ -15332,7 +15941,7 @@ const applyPlatformAccess = () => {
   const user = state.auth.user || {};
   state.auth.permissions = Array.isArray(user.permissions) ? user.permissions : [];
   qsa("[data-view]").forEach((button) => {
-    button.hidden = !platformUserCanAccess(button.dataset.view);
+    button.hidden = !platformUserCanAccess(button.dataset.view, { ignoreLeagueMode: true });
   });
   qsa(".view").forEach((view) => {
     const viewName = view.id.replace(/-view$/, "");

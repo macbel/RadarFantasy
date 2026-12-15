@@ -1,3 +1,11 @@
+# Versión 3.16.0
+
+Fecha: 2026-12-15
+
+- Detecta las ligas Fantasy de Biwenger y adapta la navegación y Mi equipo a la competición sin mercado.
+- Permite preparar y enviar el once de la próxima jornada con el presupuesto, las formaciones y los límites oficiales de la liga.
+- La alineación automática de LaLiga combina el rendimiento en Biwenger con los onces probables de FutbolFantasy y Jornada Perfecta cuando hay previsiones para esa jornada.
+
 # Versión 3.15.1
 
 Fecha: 2026-10-27

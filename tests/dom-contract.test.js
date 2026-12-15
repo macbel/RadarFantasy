@@ -92,8 +92,10 @@ if (!css.includes(".data-sync-popup {") || !css.includes("pointer-events: none")
   throw new Error("The background synchronization notice must not intercept application navigation");
 }
 
-if (!html.includes('app.js?v=151') || !html.includes('styles.css?v=89') || !html.includes('mobile-local-first.js?v=4') || !sw.includes('radar-fantasy-shell-v102')) {
-  throw new Error("The startup-refresh build must invalidate the previous cached application shell");
+const shellAssets = html.match(/(?:app\.js|styles\.css|fantasy-lineup-engine\.js)\?v=\d+/g) || [];
+if (shellAssets.length !== 3 || shellAssets.some((asset) => !sw.includes(`"./${asset}"`))
+  || !html.includes("mobile-local-first.js?v=4") || !/radar-fantasy-shell-v(?:10[3-9]|1[1-9]\d|[2-9]\d{2,})/.test(sw)) {
+  throw new Error("The Fantasy build must invalidate the previous shell and cache each versioned Fantasy asset");
 }
 
 if (!html.includes('id="data-sync-progress-bar"') || !html.includes('id="data-sync-progress-label"')

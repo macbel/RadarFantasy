@@ -771,9 +771,11 @@ if ($route === '/biwenger/offer-status' && $requestMethod === 'POST') {
 
 if ($route === '/biwenger/operations' && $requestMethod === 'GET') {
     $sessionState = require_biwenger_session();
+    $leagueId = biwenger_require_selected_league($sessionState, $_GET['leagueId'] ?? null);
     close_request_session();
     try {
-        send_json(200, biwenger_operations_center($sessionState, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls));
+        $operations = biwenger_operations_center($sessionState, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls);
+        send_json(200, ['leagueId' => $leagueId] + $operations);
     } catch (Throwable $error) {
         $status = preg_match('/HTTP\s*(401|403)/i', $error->getMessage()) ? 401
             : (preg_match('/HTTP\s*404|Entity not found/i', $error->getMessage()) ? 404
@@ -1026,9 +1028,11 @@ function biwenger_market_player_context(array $session, int $playerId, int $time
 
 if ($route === '/biwenger/league' && $requestMethod === 'GET') {
     $sessionState = require_biwenger_session();
+    $leagueId = biwenger_require_selected_league($sessionState, $_GET['leagueId'] ?? null);
     close_request_session();
     try {
-        send_json(200, biwenger_league_overview($sessionState, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls));
+        $overview = biwenger_league_overview($sessionState, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls);
+        send_json(200, ['leagueId' => $leagueId] + $overview);
     } catch (Throwable $error) {
         send_json(502, ['error' => $error->getMessage() ?: 'No se pudo leer la clasificacion']);
     }
@@ -1036,11 +1040,13 @@ if ($route === '/biwenger/league' && $requestMethod === 'GET') {
 
 if ($route === '/biwenger/fixtures' && $requestMethod === 'GET') {
     $sessionState = require_biwenger_session();
+    $leagueId = biwenger_require_selected_league($sessionState, $_GET['leagueId'] ?? null);
     $forceRefresh = filter_var($_GET['refresh'] ?? false, FILTER_VALIDATE_BOOLEAN);
     close_request_session();
     try {
         $sessionState = biwenger_fixture_session_context($sessionState);
-        send_json(200, fast_current_fixtures($sessionState, $sourceTimeoutSeconds, $sourceHeaders, $strictTls, $dbDir, $forceRefresh));
+        $fixtures = fast_current_fixtures($sessionState, $sourceTimeoutSeconds, $sourceHeaders, $strictTls, $dbDir, $forceRefresh);
+        send_json(200, ['leagueId' => $leagueId] + $fixtures);
     } catch (Throwable $error) {
         $confirmedEmpty = str_starts_with($error->getMessage(), 'No hay proximos partidos confirmados');
         send_json(502, ['ok' => false, 'code' => $confirmedEmpty ? 'no_upcoming_confirmed' : 'provider_error',
@@ -1051,9 +1057,11 @@ if ($route === '/biwenger/fixtures' && $requestMethod === 'GET') {
 
 if ($route === '/biwenger/live-round' && $requestMethod === 'GET') {
     $sessionState = require_biwenger_session();
+    $leagueId = biwenger_require_selected_league($sessionState, $_GET['leagueId'] ?? null);
     close_request_session();
     try {
-        send_json(200, biwenger_live_round($sessionState, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls));
+        $liveRound = biwenger_live_round($sessionState, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls);
+        send_json(200, ['leagueId' => $leagueId] + $liveRound);
     } catch (Throwable $error) {
         send_json(502, ['error' => $error->getMessage() ?: 'No se pudo leer la jornada fantasy']);
     }
@@ -1071,10 +1079,13 @@ if ($route === '/biwenger/live-round-debug' && $requestMethod === 'GET') {
 if ($route === '/biwenger/rival-team' && $requestMethod === 'POST') {
     $sessionState = require_biwenger_session();
     $payload = read_json_body();
+    $leagueId = biwenger_require_selected_league($sessionState, $payload['leagueId'] ?? null);
     $rivalUserId = (int)($payload['userId'] ?? 0);
     if ($rivalUserId <= 0) send_json(400, ['error' => 'Rival no valido']);
+    close_request_session();
     try {
-        send_json(200, biwenger_rival_team($sessionState, $rivalUserId, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls));
+        $rival = biwenger_rival_team($sessionState, $rivalUserId, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls);
+        send_json(200, ['leagueId' => $leagueId] + $rival);
     } catch (Throwable $error) {
         send_json(502, ['error' => $error->getMessage() ?: 'No se pudo leer la plantilla rival']);
     }
@@ -1628,6 +1639,15 @@ function require_biwenger_session(): array
     }
     if (auth_mobile_request()) $_SESSION['biwenger'] = $session;
     return $session;
+}
+
+function biwenger_require_selected_league(array $session, $requested): int
+{
+    $leagueId = (int)($session['leagueId'] ?? 0);
+    if ($requested !== null && filter_var($requested, FILTER_VALIDATE_INT) !== $leagueId) {
+        send_json(409, ['error' => 'Ha cambiado la liga activa de Biwenger. Vuelve a seleccionar tu liga.']);
+    }
+    return $leagueId;
 }
 
 function mobile_biwenger_session_from_request(): ?array

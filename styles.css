@@ -10067,3 +10067,190 @@ html[data-theme="day"] .market-ai-advisor [data-ai="analyze"]:disabled {
   .fantasy-team .fantasy-slot-picker { padding: .45rem .4rem; }
   .fantasy-team .fantasy-slot-remove { padding: .25rem; min-width: 2rem; }
 }
+
+.fantasy-pitch {
+  --pitch-line: rgb(223 255 232 / .48);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  row-gap: clamp(.85rem, 3vw, 2rem);
+  padding: clamp(.625rem, 2vw, 1.5rem);
+  border: 1px solid #458c66;
+  border-radius: .9rem;
+  background: repeating-linear-gradient(180deg, #196442 0 12.5%, #205b40 12.5% 25%);
+}
+
+.fantasy-pitch::before,
+.fantasy-pitch::after,
+.fantasy-pitch-area {
+  position: absolute;
+  z-index: -1;
+  border: 1px solid var(--pitch-line);
+  pointer-events: none;
+  content: "";
+}
+
+.fantasy-pitch::before {
+  inset: .35rem;
+  border-radius: .65rem;
+  background: linear-gradient(var(--pitch-line), var(--pitch-line)) center / 100% 1px no-repeat;
+}
+
+.fantasy-pitch::after {
+  top: 50%;
+  left: 50%;
+  width: 23%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+}
+
+.fantasy-pitch-area {
+  left: 30%;
+  width: 40%;
+  height: 13%;
+}
+
+.fantasy-pitch-area.top { top: .35rem; }
+.fantasy-pitch-area.bottom { bottom: .35rem; }
+
+.fantasy-pitch-row {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: clamp(.1875rem, 1vw, .65rem);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fantasy-pitch .fantasy-slot {
+  position: relative;
+  flex: 1 1 0;
+  flex-direction: column;
+  max-width: 7rem;
+}
+
+.fantasy-team .fantasy-pitch .fantasy-slot-picker {
+  position: relative;
+  align-items: start;
+  align-content: start;
+  justify-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 4.875rem;
+  padding: .28rem .12rem;
+  border-color: #9dcbb1;
+  background: #103c2b;
+  color: #fff;
+  font-size: clamp(.6875rem, 2.2vw, .9rem);
+  line-height: 1.18;
+  text-align: center;
+}
+
+.fantasy-pitch-role {
+  position: absolute;
+  top: .15rem;
+  right: .15rem;
+  display: grid;
+  place-items: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  color: #17241d;
+  font-size: .64rem;
+  font-weight: 800;
+}
+
+.fantasy-pitch-role.captain { background: #ffe18d; }
+.fantasy-pitch-role.striker { background: #98e3ff; }
+
+.fantasy-team .fantasy-pitch .fantasy-slot-picker:hover:not(:disabled) {
+  border-color: #fff;
+  background: #19553b;
+}
+
+.fantasy-team .fantasy-pitch .fantasy-slot-picker:focus-visible,
+.fantasy-team .fantasy-pitch .fantasy-slot-remove:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid #ffe18d;
+  outline-offset: 1px;
+}
+
+.fantasy-team .fantasy-pitch button:disabled {
+  opacity: 1;
+}
+
+.fantasy-team .fantasy-pitch .fantasy-slot-remove {
+  align-self: center;
+  width: min(100%, 2.75rem);
+  min-width: 0;
+  min-height: 1.625rem;
+  margin-top: .13rem;
+  padding: 0;
+  border-color: #9dcbb1;
+  background: #103c2b;
+  color: #fff;
+  line-height: 1;
+}
+
+.fantasy-slot-copy {
+  display: grid;
+  min-width: 0;
+}
+
+.fantasy-player-photo [hidden] {
+  display: none;
+}
+
+.fantasy-empty-player {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px dashed currentColor;
+  border-radius: 50%;
+  font-size: 1.25rem;
+}
+
+.fantasy-pitch .fantasy-player-photo.sm,
+.fantasy-pitch .fantasy-empty-player {
+  width: min(100%, clamp(1.65rem, 6vw, 3.25rem));
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.fantasy-team .fantasy-slots .fantasy-slot-picker {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: .35rem;
+}
+
+.fantasy-team .fantasy-player-result {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+@media (min-width: 481px) {
+  .fantasy-team .fantasy-slots .fantasy-slot-picker {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+
+.fantasy-role-control {
+  display: grid;
+  gap: .3rem;
+  min-width: 0;
+}
+
+.fantasy-role-picker {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+#fantasy-player-picker [hidden] { display: none; }
+#fantasy-picker-budget, #fantasy-picker-clear-role { margin-block-end: .6rem; }
+.fantasy-player-result[aria-current="true"] { border-color: var(--ink); }

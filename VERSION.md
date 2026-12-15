@@ -1,3 +1,12 @@
+# Versión 3.16.1
+
+Fecha: 2026-12-15
+
+- Muestra el once Fantasy en un campo interactivo con la formación elegida, retratos y distintivos para capitán y ariete.
+- Añade fotos de Biwenger a los suplentes y al selector de jugadores.
+- Filtra las incorporaciones por el presupuesto disponible en cada puesto y tiene en cuenta el valor del jugador sustituido.
+- El Centro de liga actualiza la clasificación al cambiar de liga y descarta las respuestas pendientes de la liga anterior.
+
 # Versión 3.16.0
 
 Fecha: 2026-12-15

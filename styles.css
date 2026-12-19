@@ -10726,3 +10726,94 @@ html:not([data-theme="day"]) .topbar::after {
   #home-view .home-mobile-shell > .home-matchday { grid-column: 1; grid-row: 1; }
   #home-view .home-mobile-shell > .home-league-panel { grid-column: 2; grid-row: 1; }
 }
+
+/* Market form keeps the existing match detail controls and score palette. */
+#market-view .recent-form-bars { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 5px; height: 46px; }
+#market-view .recent-form-bars .recent-dot { position: relative; width: 25px; height: 46px; min-height: 46px; min-width: 25px; padding: 0 0 30px; border-radius: 0; background: transparent; color: var(--ink); font-size: 10px; }
+#market-view .recent-form-bars .recent-dot::after { content: ""; position: absolute; bottom: 0; width: 9px; height: var(--form-height, 2px); background: #aebdc0; border-radius: 1px; }
+#market-view .recent-form-bars .recent-dot.negative::after { background: #b42332; }
+#market-view .recent-form-bars .recent-dot.low::after { background: #f2b84c; }
+#market-view .recent-form-bars .recent-dot.good::after { background: #40cf86; }
+#market-view .recent-form-bars .recent-dot.elite::after { background: #54c9ef; }
+@media (min-width: 1101px) {
+  .sidebar { scrollbar-width: none; }
+  .sidebar::-webkit-scrollbar { display: none; }
+}
+
+#own-clause-editor {
+  width: min(30rem, calc(100vw - 2rem));
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--surface);
+}
+#own-clause-editor::backdrop { background: rgb(0 0 0 / .65); }
+#own-clause-editor form, #own-clause-editor label { display: grid; gap: .6rem; }
+#own-clause-editor h2, #own-clause-editor p { margin: 0; }
+#own-clause-editor input { width: 100%; }
+#own-clause-editor .own-clause-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+
+/* Day palette: bright mint work surfaces with forest-green navigation. */
+html[data-theme="day"] {
+  --bg: #b9dcb6;
+  --surface: #d7edca;
+  --surface-soft: #bddfae;
+  --panel: #c9e6bd;
+  --ink: #123722;
+  --muted: #365b3d;
+  --line: #7aa36c;
+  --green: #086237;
+  --teal: #17613e;
+  --gold: #79500a;
+}
+html[data-theme="day"] body {
+  background: linear-gradient(145deg, #add3aa, #d0e8bd 58%, #b9dcb6);
+  background-color: var(--bg);
+}
+html[data-theme="day"] .topbar {
+  background: linear-gradient(115deg, #c8e8b5, #9fca92);
+}
+html[data-theme="day"] .topbar::after {
+  background: linear-gradient(90deg, rgba(200, 232, 181, .98), rgba(189, 221, 169, .91) 55%, rgba(166, 205, 146, .66));
+}
+html[data-theme="day"] :is(.sidebar, .mobile-nav-bar) {
+  color: #e8f6df;
+  background: #194d32;
+  border-color: #467452;
+}
+html[data-theme="day"] .sidebar :is(.brand, .brand-title, .nav-item, h1, h2, h3, label, .eyebrow) { color: #e8f6df; }
+html[data-theme="day"] .sidebar :is(p, small, .muted, .brand-subtitle) { color: #c0daba; }
+html[data-theme="day"] :is(.sidebar .nav-item.active, .mobile-nav-item.active) {
+  color: #123722;
+  background: #b8df91;
+  border-color: #b8df91;
+}
+html[data-theme="day"] .mobile-nav-item { color: #d3e8c9; }
+html[data-theme="day"] :is(.market-card-decision, .market-card-stat, .home-opportunity-list, .settings-scope-card) { background: var(--surface-soft); }
+html[data-theme="day"] :is(input, select, textarea) {
+  color: var(--ink);
+  background-color: #e0f0d2;
+  border-color: var(--line);
+}
+html[data-theme="day"] :is(.theme-switch, .ghost-button, .icon-button) {
+  color: var(--ink);
+  background-color: #c4e3b2;
+  border-color: var(--line);
+}
+html[data-theme="day"] .sidebar :is(.ghost-button, .icon-button, .league-create button) {
+  color: #effbe9;
+  background: #286640;
+  border-color: #779e6c;
+}
+html[data-theme="day"] .primary-button {
+  color: #f0ffe9;
+  background: #176336;
+  border-color: #176336;
+}
+html[data-theme="day"] .sidebar :is(#account-role, #league-status, .mobile-sidebar-header strong) { color: #d3e8c9; }
+html[data-theme="day"] .sidebar #league-status { background: transparent; }
+html[data-theme="day"] .sidebar .nav-item:not(.active) { border-color: #538361; }
+html[data-theme="day"] .active-league-identity { background: var(--surface); border-color: var(--line); }
+html[data-theme="day"] .active-league-identity strong { color: var(--ink); }
+html[data-theme="day"] #home-view .home-matchday .primary-button { color: #123722; background: #b8df91; border-color: #b8df91; }

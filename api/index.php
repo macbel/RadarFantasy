@@ -312,7 +312,7 @@ if ($route === '/player-catalog' && $requestMethod === 'GET') {
 }
 
 if ($route === '/biwenger/status' && $requestMethod === 'GET') {
-    if (auth_mobile_request()) $_SESSION['biwenger'] = require_biwenger_session();
+    if (auth_mobile_request()) $_SESSION['biwenger'] = require_biwenger_session(true);
     $storedBiwengerVersion = trim((string)($_SESSION['biwenger']['xVersion'] ?? ''));
     $resolvedBiwengerVersion = $storedBiwengerVersion;
     if (!empty($_SESSION['biwenger']['token'])) {
@@ -327,11 +327,14 @@ if ($route === '/biwenger/status' && $requestMethod === 'GET') {
             // The stored revision remains usable if Biwenger's landing page is unavailable.
         }
     }
-    if (!empty($_SESSION['biwenger']['token'])
-        && (empty($_SESSION['biwenger']['scoreId'])
+    if (!auth_mobile_request() && !empty($_SESSION['biwenger']['token'])
+        && (($_GET['refreshCatalog'] ?? '') === '1'
+            || (int)($_SESSION['biwenger']['catalogReadAt'] ?? 0) < time() - 900
+            || empty($_SESSION['biwenger']['scoreId'])
             || empty($_SESSION['biwenger']['leagueIcon'])
             || empty($_SESSION['biwenger']['availableLeagues'])
             || !array_key_exists('fantasyMode', $_SESSION['biwenger'])
+            || !array_key_exists('leaguePremium', $_SESSION['biwenger'])
             || $storedBiwengerVersion === ''
             || ($resolvedBiwengerVersion !== '' && $resolvedBiwengerVersion !== $storedBiwengerVersion))) {
         try {
@@ -342,7 +345,7 @@ if ($route === '/biwenger/status' && $requestMethod === 'GET') {
                 $sourceTimeoutSeconds,
                 $biwengerJsonHeaders,
                 $strictTls,
-                (int)($_SESSION['biwenger']['leagueId'] ?? 0) > 0,
+                false,
                 (int)($_SESSION['biwenger']['leagueId'] ?? 0)
             );
             $_SESSION['biwenger'] = array_merge($_SESSION['biwenger'], $freshSession);
@@ -934,20 +937,62 @@ if ($route === '/biwenger/lineup' && $requestMethod === 'POST') {
     }
 }
 
-if ($route === '/biwenger/clause' && $requestMethod === 'POST') {
+if (in_array($route, ['/biwenger/clause', '/biwenger/own-clause'], true)
+    && in_array($requestMethod, $route === '/biwenger/clause' ? ['POST'] : ['GET', 'POST'], true)) {
     $sessionState = require_biwenger_session();
-    $payload = read_json_body();
+    $payload = $requestMethod === 'GET' ? $_GET : read_json_body();
+    $leagueId = biwenger_require_selected_league($sessionState, $payload['leagueId'] ?? 0);
     $playerId = (int)($payload['playerId'] ?? 0);
     $ownerId = (int)($payload['ownerId'] ?? 0);
-    $amount = (int)($payload['amount'] ?? 0);
-    if ($playerId <= 0 || $ownerId <= 0 || $amount <= 0) send_json(400, ['error' => 'Jugador, propietario y clausula requeridos']);
+    $own = $route === '/biwenger/own-clause';
+    if ($playerId <= 0 || (!$own && ($ownerId <= 0 || $ownerId === (int)$sessionState['userId']))) {
+        send_json(400, ['error' => 'Selecciona un jugador y un propietario válidos.']);
+    }
     try {
-        $result = biwenger_private_request_json('POST', 'https://biwenger.as.com/api/v2/offers/', $sessionState, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls, [
+        $user = biwenger_clause_user($sessionState, null, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls);
+        $league = (array)($user['league'] ?? []);
+        $settings = (array)($league['settings'] ?? []);
+        $mode = $settings['clause'] ?? 'disabled';
+        if ((int)($league['id'] ?? 0) !== $leagueId || !biwenger_league_is_premium($league)
+            || !empty($sessionState['fantasyMode']) || !in_array($mode, ['steal', 'salePrice', 'marketValue'], true)) {
+            send_json(403, ['error' => 'La liga activa debe ser Premium o Ultra y tener las cláusulas activadas.']);
+        }
+        if ($own) {
+            $owner = biwenger_clause_player_owner($user, $playerId);
+            $quote = biwenger_own_clause_quote($owner, $user['balance'] ?? null, $settings['clauseIncrement'] ?? null);
+            if ($mode !== 'steal' || $quote === null) send_json(409, ['error' => 'Biwenger no permite ajustar la cláusula de este jugador.']);
+            if ($requestMethod === 'GET') send_json(200, ['leagueId' => $leagueId, 'playerId' => $playerId] + $quote);
+            $investment = filter_var($payload['amount'] ?? null, FILTER_VALIDATE_INT);
+            if ($investment === false || $investment < 0 || $investment > $quote['maximumInvestment']
+                || $investment === $quote['investment']) {
+                send_json(422, ['error' => 'Introduce una inversión distinta dentro de tu saldo disponible.']);
+            }
+            if (filter_var($payload['expectedInvestment'] ?? null, FILTER_VALIDATE_INT) !== $quote['investment']
+                || filter_var($payload['expectedClause'] ?? null, FILTER_VALIDATE_INT) !== $quote['clause']) {
+                send_json(409, ['error' => 'La cláusula ha cambiado. Abre de nuevo el editor para ver su importe actual.']);
+            }
+            biwenger_submit_clause_request('PUT', '/owners/player/' . $playerId . '/clause', ['amount' => $investment],
+                $sessionState, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls);
+            send_json(200, ['ok' => true, 'leagueId' => $leagueId]);
+        }
+        $rival = biwenger_clause_user($sessionState, $ownerId, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls);
+        $owner = biwenger_clause_player_owner($rival, $playerId);
+        $amount = filter_var($payload['amount'] ?? null, FILTER_VALIDATE_INT);
+        if ((int)($rival['id'] ?? 0) !== $ownerId || !$owner || !$amount
+            || (int)($owner['clause'] ?? 0) !== $amount
+            || (int)($owner['clauseLockedUntil'] ?? 0) > time()
+            || (int)($user['clauseExecutionDisabledUntil'] ?? 0) > time()) {
+            send_json(409, ['error' => 'La cláusula ha cambiado o ya no está disponible. Actualiza la plantilla rival.']);
+        }
+        if (!is_numeric($user['balance'] ?? null) || (int)$user['balance'] < $amount) {
+            send_json(422, ['error' => 'El saldo confirmado por Biwenger es insuficiente.']);
+        }
+        biwenger_submit_clause_request('POST', '/offers/', [
             'amount' => $amount, 'requestedPlayers' => [$playerId], 'to' => $ownerId, 'type' => 'clause'
-        ]);
-        send_json(200, ['ok' => true, 'offer' => $result['data'] ?? $result]);
+        ], $sessionState, $sourceTimeoutSeconds, $biwengerJsonHeaders, $strictTls);
+        send_json(200, ['ok' => true, 'leagueId' => $leagueId]);
     } catch (Throwable $error) {
-        send_json(502, ['error' => $error->getMessage() ?: 'La liga no permite pagar esta clausula']);
+        send_json(502, ['error' => $error->getMessage() ?: 'No se pudo confirmar la operación con Biwenger.']);
     }
 }
 
@@ -1129,12 +1174,6 @@ if ($route === '/leagues/import-biwenger' && $requestMethod === 'POST') {
             'updatedAt' => $now
         ]);
         if ($isCurrent) $leaguesDb['activeLeagueId'] = $id;
-    }
-    foreach ($leaguesDb['leagues'] as $id => $league) {
-        $isEmptyPlaceholder = ($league['fantasyProvider'] ?? 'local') === 'local'
-            && trim((string)($league['name'] ?? '')) === 'Mi liga'
-            && empty($league['marketPlayers']) && empty($league['teamPlayers']);
-        if ($isEmptyPlaceholder && count($leaguesDb['leagues']) > 1) unset($leaguesDb['leagues'][$id]);
     }
     write_json_file($leaguesDbPath, $leaguesDb);
     send_json(200, league_list_payload($leaguesDb));
@@ -1627,10 +1666,10 @@ function forget_biwenger_device_session(array &$db, string $path): void
     write_json_file($path, $db);
 }
 
-function require_biwenger_session(): array
+function require_biwenger_session(bool $allowLeagueFallback = false): array
 {
     try {
-        $session = auth_mobile_request() ? mobile_biwenger_session_from_request() : ($_SESSION['biwenger'] ?? null);
+        $session = auth_mobile_request() ? mobile_biwenger_session_from_request($allowLeagueFallback) : ($_SESSION['biwenger'] ?? null);
     } catch (Throwable $error) {
         send_json(502, ['error' => $error->getMessage() ?: 'No se pudo validar el contexto de Biwenger']);
     }
@@ -1650,7 +1689,62 @@ function biwenger_require_selected_league(array $session, $requested): int
     return $leagueId;
 }
 
-function mobile_biwenger_session_from_request(): ?array
+function biwenger_league_is_premium(array $league): bool
+{
+    return in_array(strtolower((string)($league['type'] ?? '')), ['premium', 'ultra'], true);
+}
+
+function biwenger_clause_user(array $session, ?int $userId, int $timeout, array $headers, bool $strictTls): array
+{
+    $path = $userId === null ? '/user' : '/user/' . $userId;
+    $fields = $userId === null
+        ? 'id,balance,clauseExecutionDisabledUntil,league(id,type,settings),players(id,owner)'
+        : 'id,players(id,owner)';
+    $response = biwenger_private_get_json('https://biwenger.as.com/api/v2' . $path . '?fields=' . $fields,
+        $session, $timeout, $headers, $strictTls);
+    $data = (array)($response['data'] ?? $response);
+    return array_merge($data, (array)($data['user'] ?? []));
+}
+
+function biwenger_clause_player_owner(array $user, int $playerId): ?array
+{
+    foreach ((array)($user['players'] ?? []) as $player) {
+        if (is_array($player) && (int)($player['id'] ?? 0) === $playerId && is_array($player['owner'] ?? null)) {
+            return $player['owner'];
+        }
+    }
+    return null;
+}
+
+function biwenger_own_clause_quote(?array $owner, $balance, $increment): ?array
+{
+    if (!$owner || !is_numeric($owner['clause'] ?? null) || (int)$owner['clause'] <= 0
+        || !is_numeric($balance) || !is_numeric($increment) || (float)$increment <= 0) return null;
+    $investment = max(0, (int)($owner['invested'] ?? 0));
+    return [
+        'clause' => (int)$owner['clause'],
+        'investment' => $investment,
+        'balance' => (int)$balance,
+        'increment' => (float)$increment,
+        'maximumInvestment' => min(150000000, $investment + max(0, (int)$balance))
+    ];
+}
+
+function biwenger_submit_clause_request(string $method, string $path, array $payload, array $session,
+    int $timeout, array $headers, bool $strictTls): void
+{
+    $response = http_request($method, 'https://biwenger.as.com/api/v2' . $path, $timeout,
+        biwenger_auth_headers((string)$session['token'], (int)$session['leagueId'], (int)$session['userId'],
+            (string)($session['xVersion'] ?? ''), $headers),
+        $strictTls, json_encode($payload));
+    $status = (int)($response['status'] ?? 0);
+    if ($status < 200 || $status >= 300 || ($response['json']['ok'] ?? true) === false) {
+        throw new RuntimeException((string)($response['json']['error'] ?? $response['json']['message']
+            ?? 'Biwenger no confirmó el resultado. Actualiza los datos antes de volver a intentarlo.'));
+    }
+}
+
+function mobile_biwenger_session_from_request(bool $allowLeagueFallback = false): ?array
 {
     if (!auth_mobile_request()) return null;
     static $cached = null;
@@ -1673,7 +1767,7 @@ function mobile_biwenger_session_from_request(): ?array
         $sourceTimeoutSeconds,
         $biwengerJsonHeaders,
         $strictTls,
-        $leagueId > 0,
+        $leagueId > 0 && !$allowLeagueFallback,
         $leagueId
     );
     return $cached;
@@ -1690,6 +1784,7 @@ function biwenger_session_state(array $session): array
         'leagueIcon' => $session['leagueIcon'] ?? null,
         'leagueCover' => $session['leagueCover'] ?? null,
         'availableLeagues' => array_values((array)($session['availableLeagues'] ?? [])),
+        'availableLeaguesComplete' => ($session['availableLeaguesComplete'] ?? false) === true,
         'competition' => $session['competition'] ?? '',
         'scoreId' => $session['scoreId'] ?? null,
         'scoring' => $session['scoring'] ?? biwenger_scoring_from_score_id((int)($session['scoreId'] ?? 0)),
@@ -1700,6 +1795,9 @@ function biwenger_session_state(array $session): array
         'credits' => $session['credits'] ?? null,
         'rewardSettings' => is_array($session['rewardSettings'] ?? null) ? $session['rewardSettings'] : [],
         'bidCountFree' => !empty($session['bidCountFree']),
+        'leaguePremium' => !empty($session['leaguePremium']),
+        'clauseEnabled' => !empty($session['clauseEnabled']),
+        'clauseEditable' => !empty($session['clauseEditable']),
         'marketShowBids' => array_key_exists('marketShowBids', $session) ? $session['marketShowBids'] : null,
         'marketMode' => $session['marketMode'] ?? '',
         'fantasyMode' => $session['fantasyMode'] ?? null,
@@ -2222,7 +2320,9 @@ function biwenger_build_session(string $token, string $version, string $preferre
 {
     $account = biwenger_fetch_account($token, $version, $timeoutSeconds, $headers, $strictTls);
     $data = $account['data'] ?? [];
-    $accountLeagues = (array)($data['leagues'] ?? []);
+    $accountLeagues = array_values(array_filter((array)($data['leagues'] ?? []), static fn($entry) =>
+        is_array($entry) && !empty($entry['id']) && !empty($entry['user']['id'])
+        && !in_array($entry['type'] ?? '', ['deleted', 'deactivated'], true)));
     $league = biwenger_pick_league($accountLeagues, $preferredLeagueName, $preferredLeagueId);
     $user = is_array($league['user'] ?? null) ? $league['user'] : [];
     $settings = is_array($league['settings'] ?? null) ? $league['settings'] : [];
@@ -2276,6 +2376,8 @@ function biwenger_build_session(string $token, string $version, string $preferre
         'leagueIcon' => $leagueIcon,
         'leagueCover' => $leagueCover,
         'availableLeagues' => $availableLeagues,
+        'availableLeaguesComplete' => isset($data['leagues']) && is_array($data['leagues']),
+        'catalogReadAt' => time(),
         'userId' => (int)$user['id'],
         'userName' => (string)($user['name'] ?? ''),
         'competition' => biwenger_competition_value($league['competition'] ?? ''),
@@ -2287,6 +2389,9 @@ function biwenger_build_session(string $token, string $version, string $preferre
         'credits' => biwenger_first_numeric_value($data, ['credits', 'account.credits', 'user.credits', 'coins']),
         'rewardSettings' => biwenger_reward_settings_from_node((array)($league['settings'] ?? $league)),
         'bidCountFree' => $premiumBidCounts,
+        'leaguePremium' => biwenger_league_is_premium($league),
+        'clauseEnabled' => in_array($settings['clause'] ?? null, ['steal', 'salePrice', 'marketValue'], true),
+        'clauseEditable' => ($settings['clause'] ?? null) === 'steal' && (float)($settings['clauseIncrement'] ?? 0) > 0,
         'marketShowBids' => $marketShowBids,
         'marketMode' => $marketMode,
         'fantasyMode' => biwenger_fantasy_mode($league),
@@ -2520,6 +2625,10 @@ function biwenger_import_players(array $session, string $kind, int $timeoutSecon
             $player['roundPointsRoundId'] = $currentRound['id'] ?? null;
             $player['roundPointsRoundName'] = (string)($currentRound['name'] ?? '');
             $player['roundPointsScoreId'] = (int)($session['scoreId'] ?? 2);
+            if (!empty($session['leaguePremium']) && !empty($session['clauseEnabled'])
+                && (int)($entry['owner']['clause'] ?? 0) > 0) {
+                $player['clause'] = (int)$entry['owner']['clause'];
+            }
             $players[] = $player;
         }
         $currentPlayerIds = array_fill_keys(array_values(array_filter(array_map(static function ($player) {
@@ -4103,8 +4212,8 @@ function sanitize_league_payload(array $payload): array
             'squadFitScore', 'overBudget', 'salePrice', 'bidAmount', 'bidCount', 'bidStatus',
             'hasBid', 'biwengerPlayerId', 'marketOwnerId', 'marketOwnerName', 'marketSellerType', 'marketSellerLabel',
             'myBidAmount', 'myBidStatus', 'offerId', 'rivalBids',
-            'rivalBidCount', 'highestRivalBid', 'rivalBidVisibility', 'bidCountSource', 'competitionPoints',
-            'roundPoints', 'roundPointsRoundId', 'roundPointsRoundName'
+            'rivalBidCount', 'highestRivalBid', 'rivalBidVisibility', 'bidCountSource', 'competitionPoints', 'pointsScoreId',
+            'roundPoints', 'roundPointsRoundId', 'roundPointsRoundName', 'roundPointsScoreId', 'clause'
         ];
         $result = [];
         if (!is_array($players)) {
@@ -4145,6 +4254,7 @@ function sanitize_league_payload(array $payload): array
         'icon' => sanitize_media_url($payload['icon'] ?? null),
         'cover' => sanitize_media_url($payload['cover'] ?? null),
         'biwengerLeagueId' => isset($payload['biwengerLeagueId']) ? (int)$payload['biwengerLeagueId'] : null,
+        'biwengerScoreId' => isset($payload['biwengerScoreId']) ? (int)$payload['biwengerScoreId'] : null,
         'editableLineup' => $editableLineup,
         'lineupRequested' => !empty($payload['lineupRequested']) && $editableLineup !== null,
         'leagueOverview' => is_array($payload['leagueOverview'] ?? null) ? $payload['leagueOverview'] : null,
@@ -5418,27 +5528,15 @@ function biwenger_rival_team(array $session, int $rivalUserId, int $timeoutSecon
         $playerId = (int)($entryData['id'] ?? 0);
         if ($playerId <= 0) continue;
         $merged = array_merge((array)($catalog['playersById'][$playerId] ?? []), $entryData);
-        $players[] = biwenger_normalize_player($merged, $catalog, (string)($session['competition'] ?? ''), true, null, (int)($session['scoreId'] ?? 0));
-    }
-    $clauses = [];
-    try {
-        $clauseResponse = biwenger_private_get_json('https://biwenger.as.com/api/v2/owners/league/clause', $session, $timeoutSeconds, $headers, $strictTls);
-        $clauseData = is_array($clauseResponse['data'] ?? null) ? $clauseResponse['data'] : $clauseResponse;
-        biwenger_collect_clause_entries($clauseData, $clauses);
-    } catch (Throwable $error) {
-        try {
-            $ownerResponse = biwenger_private_get_json('https://biwenger.as.com/api/v2/owners/league', $session, $timeoutSeconds, $headers, $strictTls);
-            $ownerData = is_array($ownerResponse['data'] ?? null) ? $ownerResponse['data'] : $ownerResponse;
-            biwenger_collect_clause_entries($ownerData, $clauses);
-        } catch (Throwable $fallbackError) {
-            // Clauses can be disabled or hidden by league settings.
+        $player = biwenger_normalize_player($merged, $catalog, (string)($session['competition'] ?? ''), true, null, (int)($session['scoreId'] ?? 0));
+        $owner = (array)($entryData['owner'] ?? []);
+        if (!empty($session['leaguePremium']) && !empty($session['clauseEnabled']) && (int)($owner['clause'] ?? 0) > 0) {
+            $player['clause'] = (int)$owner['clause'];
+            $player['clausePayable'] = (int)($owner['clauseLockedUntil'] ?? 0) <= time();
         }
+        $players[] = $player;
     }
     foreach ($players as &$player) {
-        $playerId = (int)($player['biwengerPlayerId'] ?? 0);
-        if (isset($clauses[$playerId])) {
-            $player['clause'] = $clauses[$playerId];
-        }
         $player['ownerId'] = $rivalUserId;
     }
     unset($player);
@@ -8532,7 +8630,10 @@ function biwenger_normalize_player(array $entry, array $catalog, string $competi
     $fitnessAverage = $fitness ? average($fitness) : null;
     $form = $fitnessAverage !== null ? (int)round(clamp(48 + $fitnessAverage * 5.2, 35, 92)) : 56;
     $starter = $position === 'ENT' ? ($status === 'ok' ? 94 : 62) : 58;
-    $points = (int)($entry['points'] ?? 0);
+    // The catalogue is requested with the league score ID; account/team entries
+    // can contain a default-system total and must not overwrite that value.
+    $catalogPoints = $catalog['playersById'][$playerId]['points'] ?? null;
+    $points = is_numeric($catalogPoints) ? (int)$catalogPoints : (int)($entry['points'] ?? 0);
     $played = max(1, (int)($entry['playedHome'] ?? 0) + (int)($entry['playedAway'] ?? 0));
     $pointsScore = $points > 0 ? (int)round(clamp(46 + ($points / $played) * 5.5, 42, 92)) : 55;
     $bidInfo = is_array($sale['bidInfo'] ?? null) ? $sale['bidInfo'] : [];
@@ -8580,6 +8681,7 @@ function biwenger_normalize_player(array $entry, array $catalog, string $competi
         'form' => $form,
         'competitionPoints' => $points,
         'asScore' => $pointsScore,
+        'pointsScoreId' => $scoreSystemId > 0 ? $scoreSystemId : null,
         'sofascore' => $pointsScore,
         'feeberseScore' => $pointsScore,
         'stats' => $pointsScore,

@@ -121,4 +121,15 @@ $collidingIds = merge_recent_detail_payloads([
     ['provider' => 'api-football', 'recentMatches' => [['provider' => 'api-football', 'eventId' => 7, 'date' => '2026-09-20', 'opponent' => 'Sevilla', 'goals' => 1]]]
 ]);
 check(count($collidingIds['recentMatches']) === 2, 'Raw event IDs from separate providers must not join different matches');
-echo "Backend fixture/recent identity tests passed\n";
+$clauseStart = strpos($source, "function biwenger_league_is_premium(");
+$clauseEnd = strpos($source, "function mobile_biwenger_session_from_request(", $clauseStart);
+eval(substr($source, $clauseStart, $clauseEnd - $clauseStart));
+check(biwenger_league_is_premium(['type' => 'ultra']), 'Ultra leagues include Premium clause actions');
+check(!biwenger_league_is_premium(['type' => 'normal', 'user' => ['isPremium' => true]]), 'A Premium user cannot enable league-only actions');
+$owner = biwenger_clause_player_owner(['players' => [['id' => 17, 'owner' => ['clause' => 8000000, 'invested' => 2000000]]]], 17);
+$quote = biwenger_own_clause_quote($owner, 3400000, 1.1);
+check($quote['maximumInvestment'] === 5400000 && $quote['investment'] === 2000000, 'Current investment and available balance determine the limit');
+check(biwenger_own_clause_quote($owner, -50000, 1.1)['maximumInvestment'] === 2000000, 'Negative balance allows reducing the investment');
+check(biwenger_own_clause_quote($owner, 3400000, 0) === null, 'Disabled clause adjustment cannot be quoted');
+check(biwenger_own_clause_quote(null, 3400000, 1.1) === null, 'Unconfirmed ownership cannot be quoted');
+echo "Backend fixture/recent identity and clause quote tests passed\n";

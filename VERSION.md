@@ -1,3 +1,10 @@
+# Versión 3.18.0
+
+- Mi equipo usa los puntos del sistema de la liga y conserva el historial de las ligas que ya no están activas fuera del selector.
+- Mercado presenta la forma reciente con barras proporcionales y el menú de escritorio oculta el indicador de desplazamiento.
+- Las ligas Premium y Ultra compatibles muestran las cláusulas y permiten confirmarlas o ajustar la inversión.
+- El tema claro combina superficies verdes luminosas con navegación verde bosque.
+
 # Versión 3.17.1
 
 - Aplica la navegación compacta, la cabecera de liga y las vistas de Sala táctica y Panel de ojeador en Inicio, Mi equipo y Mercado.

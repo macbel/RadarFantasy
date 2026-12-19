@@ -33,4 +33,23 @@ check_round($result['total'] === 0.0 && $result['known'] === 1 && $result['count
 check_round(biwenger_own_team_round(['leagueId' => 99, 'currentRound' => ['id' => 900, 'points' => 10]], $round, $session) === null, 'Other league must be rejected');
 $result = biwenger_own_team_round(['lineup' => ['roundId' => 900, 'playersID' => [3]]], $publicRound, $session);
 check_round($result['total'] === null && $result['known'] === 0, 'No relevant scores remains unavailable');
+$session['leagueId'] = 77;
+$official = ['data' => ['league' => ['id' => 77, 'standings' => [
+    ['id' => 23, 'points' => 999, 'lineup' => ['points' => 99]],
+    ['id' => 22, 'points' => 1234, 'lineup' => ['points' => 0, 'players' => [1, 2]]]
+]]]];
+$result = biwenger_own_league_round($official, $publicRound, $session);
+check_round($result['total'] === 0.0 && $result['totalReliable'], 'Own official lineup zero wins over season standings and other users');
+unset($official['data']['league']['standings'][1]['lineup']['points']);
+$result = biwenger_own_league_round($official, $publicRound, $session);
+check_round($result['total'] === -2.0 && $result['count'] === 2 && !$result['totalReliable'], 'Raw official lineup IDs use public round scores without season substitution');
+$official['data']['league']['standings'][1]['lineup']['reservesID'] = [2];
+$result = biwenger_own_league_round($official, $publicRound, $session);
+check_round($result['total'] === 0.0 && $result['count'] === 1, 'Raw lineup reserves excluded');
+foreach (['roundId' => 899, 'leagueId' => 99, 'scoreId' => 2] as $key => $value) {
+    $wrong = $official; $wrong['data'][$key] = $value;
+    check_round(biwenger_own_league_round($wrong, $publicRound, $session) === null, 'Explicit official context mismatch rejected: ' . $key);
+    $wrong = $official; $wrong['data']['league']['standings'][1]['lineup'][$key] = $value;
+    check_round(biwenger_own_league_round($wrong, $publicRound, $session) === null, 'Explicit lineup context mismatch rejected: ' . $key);
+}
 echo "Biwenger own current round fixtures passed\n";

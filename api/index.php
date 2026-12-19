@@ -378,6 +378,11 @@ if ($route === '/biwenger/round-points' && $requestMethod === 'GET') {
     $leagueId = biwenger_require_selected_league($currentSession, $_GET['leagueId'] ?? null);
     try {
         $resolvedVersion = trim((string)($currentSession['xVersion'] ?? ''));
+        try {
+            $resolvedVersion = resolve_biwenger_version($biwengerVersionPath, min(5, $sourceTimeoutSeconds), $biwengerHtmlHeaders, $strictTls);
+        } catch (Throwable $error) {
+            // A stored version still permits refresh during a provider outage.
+        }
         if ($resolvedVersion === '') {
             $resolvedVersion = resolve_biwenger_version(
                 $biwengerVersionPath,
@@ -385,8 +390,10 @@ if ($route === '/biwenger/round-points' && $requestMethod === 'GET') {
                 $biwengerHtmlHeaders,
                 $strictTls
             );
+        }
+        if (!auth_mobile_request() && $resolvedVersion !== (string)($currentSession['xVersion'] ?? '')) {
             $_SESSION['biwenger']['xVersion'] = $resolvedVersion;
-            if (!auth_mobile_request()) persist_biwenger_device_session($biwengerSessionsDb, $biwengerSessionsPath, $_SESSION['biwenger']);
+            persist_biwenger_device_session($biwengerSessionsDb, $biwengerSessionsPath, $_SESSION['biwenger']);
         }
         $round = biwenger_fetch_current_round_player_points(
             (string)($currentSession['competition'] ?? ''),
@@ -397,19 +404,36 @@ if ($route === '/biwenger/round-points' && $requestMethod === 'GET') {
             $resolvedVersion
         );
         $ownTeamRound = null;
+        $ownRoundStatus = 'no-lineup';
+        $ownProviderFailed = false;
         try {
-            // One bounded own-user request. A private API failure must not discard public pitch points.
+            $officialResponse = http_request('GET',
+                'https://biwenger.as.com/api/v2/rounds/league/' . rawurlencode((string)($round['id'] ?? '')),
+                min(5, max(1, $sourceTimeoutSeconds)),
+                biwenger_auth_headers((string)($currentSession['token'] ?? ''), (int)($currentSession['leagueId'] ?? 0),
+                    (int)($currentSession['userId'] ?? 0), $resolvedVersion, $biwengerJsonHeaders), $strictTls);
+            if ($officialResponse['status'] >= 200 && $officialResponse['status'] < 300 && is_array($officialResponse['json'])) {
+                $ownTeamRound = biwenger_own_league_round($officialResponse['json'], $round, $currentSession);
+            } else $ownProviderFailed = true;
+        } catch (Throwable $error) { $ownProviderFailed = true; }
+        if ($ownTeamRound === null) try {
+            // Legacy fallback only when no confirmed round lineup was returned.
             $ownResponse = http_request('GET',
                 'https://biwenger.as.com/api/v2/user?fields=id,league(id),lineup(*,playersID,reservesID),lineups(*),rounds(*),currentRound(*)',
-                min(8, max(1, $sourceTimeoutSeconds)),
+                min(5, max(1, $sourceTimeoutSeconds)),
                 biwenger_auth_headers((string)($currentSession['token'] ?? ''), (int)($currentSession['leagueId'] ?? 0),
                     (int)($currentSession['userId'] ?? 0), $resolvedVersion, $biwengerJsonHeaders), $strictTls);
             if ($ownResponse['status'] >= 200 && $ownResponse['status'] < 300 && is_array($ownResponse['json'])) {
                 $ownTeamRound = biwenger_own_team_round($ownResponse['json'], $round, $currentSession);
-            }
+            } else $ownProviderFailed = true;
         } catch (Throwable $error) {
-            // The exact current-round team total remains unavailable; never substitute season points.
+            $ownProviderFailed = true;
         }
+        if ($ownTeamRound !== null) {
+            $ownRoundStatus = !empty($ownTeamRound['totalReliable']) ? 'official'
+                : ((int)($ownTeamRound['known'] ?? 0) > 0 ? 'subtotal'
+                : ((int)($ownTeamRound['count'] ?? 0) > 0 ? 'pending' : 'no-lineup'));
+        } elseif ($ownProviderFailed) $ownRoundStatus = 'provider-error';
         send_json(200, [
             'ok' => true,
             'leagueId' => $leagueId,
@@ -418,7 +442,8 @@ if ($route === '/biwenger/round-points' && $requestMethod === 'GET') {
             'scoreId' => (int)($currentSession['scoreId'] ?? 2),
             'scoreName' => (string)($currentSession['scoreName'] ?? biwenger_score_name((int)($currentSession['scoreId'] ?? 2))),
             'pointsByPlayer' => (array)($round['pointsByPlayer'] ?? []),
-            'ownTeamRound' => $ownTeamRound
+            'ownTeamRound' => $ownTeamRound,
+            'ownRoundStatus' => $ownRoundStatus
         ]);
     } catch (Throwable $error) {
         send_json(502, ['error' => $error->getMessage() ?: 'No se pudo cargar la puntuacion actual de Biwenger']);
@@ -2283,19 +2308,20 @@ function resolve_biwenger_version(string $cachePath, int $timeoutSeconds, array 
 {
     $cached = read_json_file($cachePath, []);
     $freshUntil = (int)($cached['fetchedAtTs'] ?? 0) + 60 * 60 * 12;
-    if (!empty($cached['version']) && $freshUntil > time()) {
+    if (($cached['source'] ?? '') === 'biwenger-app' && !empty($cached['version']) && $freshUntil > time()) {
         return (string)$cached['version'];
     }
 
-    $html = http_get_text('https://biwenger.as.com/', $timeoutSeconds, $headers, $strictTls);
+    $html = http_get_text('https://biwenger.as.com/football/', $timeoutSeconds, $headers, $strictTls);
     if (!preg_match('~/app/v(\d+)~', $html, $match)) {
+        if (!empty($cached['version'])) return (string)$cached['version'];
         $fallback = (string)(getenv('FMS_BIWENGER_VERSION') ?: '630');
         write_json_file($cachePath, ['version' => $fallback, 'fetchedAtTs' => time(), 'source' => 'fallback']);
         return $fallback;
     }
 
     $version = (string)$match[1];
-    write_json_file($cachePath, ['version' => $version, 'fetchedAtTs' => time(), 'source' => 'biwenger-home']);
+    write_json_file($cachePath, ['version' => $version, 'fetchedAtTs' => time(), 'source' => 'biwenger-app']);
     return $version;
 }
 
@@ -2822,6 +2848,10 @@ function biwenger_fetch_current_round_player_points(string $competition, int $sc
         throw new RuntimeException('No se pudo descargar la puntuacion de la jornada actual de Biwenger');
     }
     $data = is_array($response['json']['data'] ?? null) ? $response['json']['data'] : [];
+    $reportedScoreId = $data['scoreID'] ?? $data['scoreId'] ?? null;
+    if ($reportedScoreId !== null && (int)$reportedScoreId !== $scoreId) {
+        throw new RuntimeException('Biwenger ha devuelto otro sistema de puntuación para la jornada.');
+    }
     $pointsByPlayer = [];
     foreach ((array)($data['games'] ?? []) as $game) {
         if (!is_array($game)) continue;

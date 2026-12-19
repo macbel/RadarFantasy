@@ -68,6 +68,7 @@ const state = {
   currentRoundPoints: null,
   currentRoundPointsFetchedAt: 0,
   currentRoundPointsLoading: null,
+  currentRoundPointsIssue: null,
   selectedLiveRoundUserId: null,
   rivalTeam: null,
   rivalProfiles: {},
@@ -220,8 +221,8 @@ const BIWENGER_SESSION_KEY = "biwenger-session";
 const FUTBOL_FANTASY_SESSION_KEY = "futbolfantasy-session";
 const APP_UPDATE_CHECK_KEY = "radar-fantasy.update-check.v1";
 const FANTASY_SETTINGS_TAB_KEY = "radar-fantasy.settings-platform.v1";
-const APP_VERSION = "3.18.2";
-const APP_VERSION_CODE = 87;
+const APP_VERSION = "3.18.3";
+const APP_VERSION_CODE = 88;
 const DEFAULT_MOBILE_API_BASE_URL = "https://alufi.es/fms";
 const ANDROID_UPDATE_MANIFEST_URL = "https://alufi.es/fms/android-update.json";
 const LATEST_RELEASE_API_URL = "https://api.github.com/repos/macbel/RadarFantasy/releases/latest";
@@ -13211,7 +13212,18 @@ const buildRecommendationCopy = (player) => {
 const currentOwnTeamRoundPoints = () => {
   const snapshot = state.currentRoundPoints;
   const own = snapshot?.ownTeamRound;
-  const missing = { total: null, reliable: false, label: "Sin total oficial disponible para la jornada actual" };
+  const context = decisionContextKey();
+  const issue = state.currentRoundPointsIssue;
+  const round = snapshot?.contextKey === context ? String(snapshot.name || "") : "";
+  const reasons = {
+    pending: "Sin puntuaciones confirmadas para tu alineación",
+    "no-lineup": "Biwenger no devolvió tu alineación para esta jornada",
+    "provider-error": "No se pudieron consultar tus puntos en Biwenger"
+  };
+  const reason = issue?.contextKey === context && issue.generation === state.biwenger.contextGeneration
+    ? reasons["provider-error"]
+    : snapshot?.contextKey === context ? reasons[snapshot.ownRoundStatus] : "";
+  const missing = { total: null, reliable: false, label: [round, reason || "Sin total oficial disponible para la jornada actual"].filter(Boolean).join(" · ") };
   if (!snapshot || !own || snapshot.contextKey !== decisionContextKey()) return missing;
   if (snapshot.id === null || snapshot.id === undefined || String(own.roundId) !== String(snapshot.id)) return missing;
   const userId = Number(state.biwenger.userId || 0), scoreId = Number(state.biwenger.scoreId || 0);
@@ -13220,12 +13232,12 @@ const currentOwnTeamRoundPoints = () => {
   const raw = own.total;
   if (raw === null || raw === undefined || raw === "" || !Number.isFinite(Number(raw))) return missing;
   const total = Number(raw), known = Math.max(0, Number(own.known || 0)), count = Math.max(0, Number(own.count || 0));
-  const round = String(snapshot.name || own.roundName || "Jornada actual");
+  const roundName = round || own.roundName || "Jornada actual";
   const score = String(snapshot.scoreName || state.biwenger.scoreName || "");
   const updated = new Date(own.updatedAt || 0);
   const timestamp = updated.getTime() > 0 ? updated.toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "sin hora confirmada";
-  if (own.totalReliable === true) return { total, reliable: true, label: `${round}${score ? ` · ${score}` : ""} · Total oficial · ${timestamp}` };
-  if (known > 0 && count > 0) return { total, reliable: false, label: `${round}${score ? ` · ${score}` : ""} · Subtotal del once oficial (${known}/${count}) · ${timestamp}` };
+  if (own.totalReliable === true) return { total, reliable: true, label: `${roundName}${score ? ` · ${score}` : ""} · Total oficial · ${timestamp}` };
+  if (known > 0 && count > 0) return { total, reliable: false, label: `${roundName}${score ? ` · ${score}` : ""} · Subtotal del once oficial (${known}/${count}) · ${timestamp}` };
   return missing;
 };
 
@@ -14002,8 +14014,10 @@ const applyCurrentRoundPoints = (payload = {}) => {
     scoreName: String(payload.scoreName || state.biwenger.scoreName || ""),
     pointsByPlayer,
     ownTeamRound: retainOfficial ? previousOwn : (payload.ownTeamRound || null),
+    ownRoundStatus: payload.ownRoundStatus || "",
     contextKey: decisionContextKey()
   };
+  state.currentRoundPointsIssue = null;
   state.currentRoundPointsFetchedAt = Date.now();
   state.teamPlayers = state.teamPlayers.map((player) => {
     const playerId = Number(player.biwengerPlayerId || player.playerId || 0);
@@ -14043,10 +14057,20 @@ const loadCurrentRoundPoints = async (forceRefresh = false, { signal = null } = 
       || !leaguePayloadMatches(payload, scope.leagueId) || requestedContext !== decisionContextKey()
       || requestedGeneration !== state.biwenger.contextGeneration) return null;
     const snapshot = applyCurrentRoundPoints(payload);
+    renderedComponents.delete("team");
+    renderedComponents.delete("lineup");
     renderTeam();
     renderLineup();
-    return snapshot;
-  })().catch(() => null).finally(() => {
+    return payload.ownRoundStatus === "provider-error" ? null : snapshot;
+  })().catch(() => {
+    if (state.currentRoundPointsLoading === request && !signal?.aborted && scope.isCurrent()
+      && requestedContext === decisionContextKey() && requestedGeneration === state.biwenger.contextGeneration) {
+      state.currentRoundPointsIssue = { contextKey: requestedContext, generation: requestedGeneration };
+      renderedComponents.delete("team");
+      renderTeam();
+    }
+    return null;
+  }).finally(() => {
     if (state.currentRoundPointsLoading === request) state.currentRoundPointsLoading = null;
   });
   state.currentRoundPointsLoading = request;

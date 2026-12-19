@@ -1,3 +1,7 @@
+# Versión 3.18.3
+
+- Mi equipo consulta la clasificación de la jornada de la liga seleccionada para obtener el once y su puntuación. Distingue los datos pendientes de los errores de consulta.
+
 # Versión 3.18.2
 
 - Todas las fichas muestran la forma reciente como barras juntas junto al nombre. Los puntos se consultan al pasar el ratón o al abrir el detalle de la jornada.

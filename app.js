@@ -217,8 +217,8 @@ const BIWENGER_SESSION_KEY = "biwenger-session";
 const FUTBOL_FANTASY_SESSION_KEY = "futbolfantasy-session";
 const APP_UPDATE_CHECK_KEY = "radar-fantasy.update-check.v1";
 const FANTASY_SETTINGS_TAB_KEY = "radar-fantasy.settings-platform.v1";
-const APP_VERSION = "3.16.1";
-const APP_VERSION_CODE = 79;
+const APP_VERSION = "3.16.2";
+const APP_VERSION_CODE = 80;
 const DEFAULT_MOBILE_API_BASE_URL = "https://alufi.es/fms";
 const ANDROID_UPDATE_MANIFEST_URL = "https://alufi.es/fms/android-update.json";
 const LATEST_RELEASE_API_URL = "https://api.github.com/repos/macbel/RadarFantasy/releases/latest";
@@ -14215,6 +14215,8 @@ const renderFantasyPlayerPicker = () => {
 };
 
 const generateFantasyDraft = async (context) => {
+  const record = fantasyRoundDraft(context);
+  const { formationName } = record.lineup;
   const stillCurrent = () => fantasyCurrentContext() === context && state.biwenger.authenticated;
   fantasyTeamEditor.busy = true;
   fantasyStatus("Consultando previsiones y preparando la alineación…");
@@ -14240,9 +14242,9 @@ const generateFantasyDraft = async (context) => {
   try {
     await yieldToInterface();
     if (!stillCurrent()) return;
-    const draft = window.FantasyLineupEngine?.recommendLineup(context.players, context.rules, signals);
-    if (!draft) throw new Error("No se encontró un once válido con el presupuesto y las reglas de esta jornada.");
-    const record = fantasyRoundDraft(context);
+    const rules = { ...context.rules, formations: [formationName] };
+    const draft = window.FantasyLineupEngine?.recommendLineup(context.players, rules, signals);
+    if (!draft) throw new Error(`No se encontró un once válido para la formación ${formationName} con el presupuesto y las reglas de esta jornada.`);
     record.sourcesText = sourcesText;
     updateFantasyDraft(context, fantasyDraftFrom(draft, context.rules));
     fantasyStatus("Propuesta lista. Puedes modificarla antes de enviarla.");

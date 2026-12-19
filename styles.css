@@ -10074,7 +10074,9 @@ html[data-theme="day"] .market-ai-advisor [data-ai="analyze"]:disabled {
   isolation: isolate;
   display: grid;
   row-gap: clamp(.85rem, 3vw, 2rem);
-  padding: clamp(.625rem, 2vw, 1.5rem);
+  width: min(calc(100% - .5rem), 32rem);
+  margin-inline: auto;
+  padding: clamp(.5rem, 2vw, 1.25rem);
   border: 1px solid #458c66;
   border-radius: .9rem;
   background: repeating-linear-gradient(180deg, #196442 0 12.5%, #205b40 12.5% 25%);

@@ -1,3 +1,8 @@
+# Versión 3.16.2
+
+- Centra y limita el ancho del campo de Mi equipo en las ligas Fantasy.
+- La alineación automática respeta la formación seleccionada. Avisa si las reglas de la liga impiden completarla.
+
 # Versión 3.16.1
 
 Fecha: 2026-12-15

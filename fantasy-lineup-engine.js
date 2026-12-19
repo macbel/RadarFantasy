@@ -257,21 +257,22 @@
     return summarize(assignmentEdges.filter(({ connection }) => connection.capacity === 0));
   }
 
-  function refineSelection(candidates, counts, rules, best, roleUpper, checks = 22000) {
+  function refineSelection(candidates, counts, rules, best, roleUpper, checks = 22000, spending) {
     const groups = positions.map((position, index) => ({
       position, count: counts[index], players: candidates.filter((player) => player.eligible.includes(position))
     })).filter((group) => group.count > 0)
       .sort((left, right) => left.players.length / left.count - right.players.length / right.count);
     for (const group of groups) {
       const { players, count } = group;
-      group.scorePrefix = [0];
       group.previousSuffix = Array(players.length + 1).fill(0);
-      for (const player of players) group.scorePrefix.push(group.scorePrefix.at(-1) + player.score);
+      group.highestScore = Array.from({ length: players.length + 1 }, () => [0, ...Array(count).fill(-Infinity)]);
       group.cheapest = Array.from({ length: players.length + 1 }, () => [0, ...Array(count).fill(Infinity)]);
       group.dearest = Array.from({ length: players.length + 1 }, () => [0, ...Array(count).fill(-Infinity)]);
       for (let start = players.length - 1; start >= 0; start--) {
         group.previousSuffix[start] = group.previousSuffix[start + 1] + Number(players[start].previous);
         for (let remaining = 1; remaining <= count; remaining++) {
+          group.highestScore[start][remaining] = Math.max(group.highestScore[start + 1][remaining],
+            players[start].score + group.highestScore[start + 1][remaining - 1]);
           group.cheapest[start][remaining] = Math.min(group.cheapest[start + 1][remaining],
             players[start].value + group.cheapest[start + 1][remaining - 1]);
           group.dearest[start][remaining] = Math.max(group.dearest[start + 1][remaining],
@@ -286,7 +287,7 @@
     const laterMinimumChanges = Array(groups.length + 1).fill(0);
     for (let index = groups.length - 1; index >= 0; index--) {
       const group = groups[index];
-      laterScores[index] = laterScores[index + 1] + group.scorePrefix[group.count];
+      laterScores[index] = laterScores[index + 1] + group.highestScore[0][group.count];
       laterCosts[index] = laterCosts[index + 1] + group.cheapest[0][group.count];
       laterMaximumCosts[index] = laterMaximumCosts[index + 1] + group.dearest[0][group.count];
       laterMinimumChanges[index] = laterMinimumChanges[index + 1] + Math.max(0, group.count - group.previousSuffix[0]);
@@ -300,16 +301,19 @@
     function search(groupIndex, start, remaining, score, cost, changes) {
       if (groupIndex === groups.length) {
         const result = { selected, score, cost, changes };
-        if (!best || compareSelections(result, best, rules) > 0) best = { ...result, selected: [...selected] };
+        if (spending ? spending.improves(result, best) : !best || compareSelections(result, best, rules) > 0) {
+          best = { ...result, selected: [...selected] };
+        }
         return;
       }
 
       const group = groups[groupIndex];
-      const upperScore = score + group.scorePrefix[start + remaining] - group.scorePrefix[start] + laterScores[groupIndex + 1];
+      const upperScore = score + group.highestScore[start][remaining] + laterScores[groupIndex + 1];
       const lowerCost = cost + group.cheapest[start][remaining] + laterCosts[groupIndex + 1];
-      if (lowerCost > rules.budget || (best && upperScore < best.score - 1e-9)) return;
-      if (best && upperScore <= best.score + 1e-9) {
-        const upperCost = Math.min(rules.budget, cost + group.dearest[start][remaining] + laterMaximumCosts[groupIndex + 1]);
+      if (lowerCost > rules.budget || upperScore < (spending?.scoreFloor ?? best?.score ?? -Infinity) - 1e-9) return;
+      const upperCost = Math.min(rules.budget, cost + group.dearest[start][remaining] + laterMaximumCosts[groupIndex + 1]);
+      if (spending && best && (upperCost < best.cost || (upperCost === best.cost && upperScore <= best.score + 1e-9))) return;
+      if (!spending && best && upperScore <= best.score + 1e-9) {
         const roles = best.roles ?? (best.roles = chooseRoles(best.selected, rules));
         if (upperCost <= best.cost && roles.count === roleUpper.count && roles.score >= roleUpper.score) return;
       }
@@ -443,6 +447,107 @@
     return best;
   }
 
+  function spendingGoal(anchor, tolerance, rules) {
+    const scoreFloor = anchor.score - Math.max(0, anchor.score) * tolerance;
+    const minimumRoles = chooseRoles(anchor.selected, rules).count;
+    return {
+      scoreFloor,
+      improves(candidate, best) {
+        if (candidate.score < scoreFloor - 1e-9 || candidate.cost > rules.budget || candidate.changes > rules.maxNew) return false;
+        if (best && (candidate.cost < best.cost || (candidate.cost === best.cost && candidate.score <= best.score + 1e-9))) return false;
+        return minimumRoles === 0 || chooseRoles(candidate.selected, rules).count >= minimumRoles;
+      }
+    };
+  }
+
+  function improveByReplacingStarters(best, candidates, rules, spending) {
+    for (let iteration = 0; iteration < 8 && best.cost < rules.budget; iteration++) {
+      const current = best;
+      const selectedIds = new Set(current.selected.map(({ player }) => player.id));
+      const clubCounts = new Map();
+      for (const { player } of current.selected) clubCounts.set(player.club, (clubCounts.get(player.club) || 0) + 1);
+      for (let index = 0; index < current.selected.length; index++) {
+        const { player: replaced, position } = current.selected[index];
+        for (const player of candidates) {
+          const cost = current.cost + player.value - replaced.value;
+          if (cost < best.cost || cost > rules.budget) continue;
+          const score = current.score + player.score - replaced.score;
+          if (score < spending.scoreFloor - 1e-9 || (cost === best.cost && score <= best.score + 1e-9)) continue;
+          if (selectedIds.has(player.id) || !player.eligible.includes(position)
+            || (player.club !== replaced.club && (clubCounts.get(player.club) || 0) >= rules.maxPlayersPerClub)) continue;
+          const selected = [...current.selected];
+          selected[index] = { player, position };
+          const replacement = summarize(selected);
+          if (spending.improves(replacement, best)) best = replacement;
+        }
+      }
+      if (best === current) break;
+    }
+    return best;
+  }
+
+  function tryExactBudget(best, candidates, rules, spending) {
+    if (!best || !Number.isSafeInteger(rules.budget) || best.cost >= rules.budget) return best;
+    const gap = rules.budget - best.cost;
+    const selectedIds = new Set(best.selected.map(({ player }) => player.id));
+    const clubCounts = new Map();
+    const replacements = [];
+    best.selected.forEach(({ player: starter, position }, index) => {
+      clubCounts.set(starter.club, (clubCounts.get(starter.club) || 0) + 1);
+      for (const player of candidates) {
+        if (selectedIds.has(player.id) || !player.eligible.includes(position)) continue;
+        replacements.push({ index, player, starter, position, cost: player.value - starter.value, score: player.score - starter.score });
+      }
+    });
+    const byCost = new Map();
+    for (const replacement of replacements) {
+      if (!byCost.has(replacement.cost)) byCost.set(replacement.cost, []);
+      byCost.get(replacement.cost).push(replacement);
+    }
+    let exact = null;
+    let checks = 25000;
+    for (const first of replacements) {
+      for (const second of byCost.get(gap - first.cost) || []) {
+        if (--checks < 0) return exact || best;
+        if (first.index >= second.index || first.player.id === second.player.id) continue;
+        const score = best.score + first.score + second.score;
+        if (score < spending.scoreFloor - 1e-9 || (exact && score <= exact.score + 1e-9)) continue;
+        const viableClub = (club) => (clubCounts.get(club) || 0) + Number(first.player.club === club) + Number(second.player.club === club)
+          - Number(first.starter.club === club) - Number(second.starter.club === club) <= rules.maxPlayersPerClub;
+        if (!viableClub(first.player.club) || !viableClub(second.player.club)) continue;
+        const selected = [...best.selected];
+        for (const { index, player, position } of [first, second]) selected[index] = { player, position };
+        const option = summarize(selected);
+        if (spending.improves(option, exact)) exact = option;
+      }
+    }
+    return exact || best;
+  }
+
+  function optimizeSpending(candidates, counts, rules, sporting, spending) {
+    const clubLimit = Math.min(11, Math.floor(rules.maxPlayersPerClub));
+    const maxValue = candidates.reduce((max, player) => Math.max(max, player.value), 1);
+    const scoreScale = candidates.reduce((max, player) => Math.max(max, Math.abs(player.score)), 1);
+    const solve = (priceWeight) => assignPlayers(candidates, counts, clubLimit, rules.maxNew,
+      (player) => -(1 - priceWeight) * player.score / scoreScale - priceWeight * player.value / maxValue);
+    let best = spending.improves(sporting, null) ? sporting : null;
+    let lowerWeight = 0;
+    let upperWeight = 1;
+    for (let iteration = 0; iteration < 12; iteration++) {
+      const weight = iteration === 0 ? 1 : (lowerWeight + upperWeight) / 2;
+      const option = solve(weight);
+      if (spending.improves(option, best)) best = option;
+      if (best?.cost === rules.budget && best.score >= sporting.score - 1e-9) return best;
+      if (option.cost > rules.budget || option.score < spending.scoreFloor - 1e-9 || option.changes > rules.maxNew) upperWeight = weight;
+      else if (weight === 1) break;
+      else lowerWeight = weight;
+    }
+    if (best) best = improveByReplacingStarters(best, candidates, rules, spending);
+    const higherValueFirst = [...candidates].sort((left, right) => right.value - left.value || right.score - left.score);
+    best = refineSelection(higherValueFirst, counts, rules, best, null, 36000, spending);
+    return tryExactBudget(best, candidates, rules, spending);
+  }
+
   function recommendLineup(players, rawRules, signals) {
     const rules = normalizeRules(rawRules);
     rules.budget -= rules.fixedCost;
@@ -453,13 +558,24 @@
     if (candidates.length < 11) return null;
 
     let best = null;
+    const formations = [];
     for (const formationName of new Set(Array.isArray(rules.formations) ? rules.formations : [])) {
       const counts = formationSlots(formationName, rules);
       if (!counts) continue;
       const lineup = optimizeFormation(candidates, counts, rules);
+      if (lineup) formations.push({ formationName, counts, lineup });
       if (lineup && (!best || compareSelections(lineup, best, rules) > 0)) best = { ...lineup, formationName };
     }
     if (!best) return null;
+    const tolerance = Math.min(1, numberOr(rules.sportingToleranceRatio, 0));
+    if (tolerance > 0 && best.cost < rules.budget) {
+      const spending = spendingGoal(best, tolerance, rules);
+      for (const { formationName, counts, lineup } of formations) {
+        if (lineup.score < spending.scoreFloor - 1e-9) continue;
+        const option = optimizeSpending(candidates, counts, rules, lineup, spending);
+        if (option && spending.improves(option, best)) best = { ...option, formationName };
+      }
+    }
     best.selected.sort((left, right) => positions.indexOf(left.position) - positions.indexOf(right.position)
       || right.player.score - left.player.score || left.player.id.localeCompare(right.player.id));
     const { captainId, strikerId } = chooseRoles(best.selected, rules);

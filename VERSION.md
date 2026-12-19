@@ -1,3 +1,7 @@
+# Versión 3.16.4
+
+- La alineación automática prioriza el presupuesto entre onces cuya valoración deportiva queda a un máximo del 2 % de la mejor propuesta encontrada. Respeta la formación, las reglas de la liga y la disponibilidad de capitán y ariete.
+
 # Versión 3.16.3
 
 - Aprovecha mejor el presupuesto de la alineación automática entre propuestas con igual valoración deportiva y opciones de capitán y ariete equivalentes.

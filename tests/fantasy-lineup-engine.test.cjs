@@ -213,3 +213,39 @@ test("keeps high sporting score when a large catalog has many equal-score player
   assert.ok(score >= 1009.4 - 1e-9, `Sporting score ${score} fell below the prior recommendation`);
   assert.deepEqual(validateLineup(draft, pool, leagueRules).errors, []);
 });
+
+test("spends up to the cap within a fixed sporting tolerance and leaves strict default intact", () => {
+  const pool = [...starters(), player("more expensive defender", "DF", 14, 9.2),
+    player("more expensive keeper", "PT", 16, 8.6), player("outside floor forward", "DL", 20, 7.7)];
+  const leagueRules = { ...rules, budget: 120 };
+  const strict = recommendLineup(pool, leagueRules);
+  assert.equal(validateLineup(strict, pool, leagueRules).totalValue, 110);
+  const tolerant = recommendLineup(pool, { ...leagueRules, sportingToleranceRatio: 0.02 });
+  assert.equal(validateLineup(tolerant, pool, leagueRules).totalValue, 120);
+  assert.ok(tolerant.playerIds.includes("more expensive defender"));
+  assert.ok(tolerant.playerIds.includes("more expensive keeper"));
+  assert.ok(!tolerant.playerIds.includes("outside floor forward"));
+});
+
+test("does not recalculate the floor after taking a more expensive option", () => {
+  const pool = [...starters(), player("close keeper", "PT", 16, 8.5), player("close defender", "DF", 15, 8.6),
+    player("below floor keeper", "PT", 20, 7.7)];
+  const leagueRules = { ...rules, budget: 121, sportingToleranceRatio: 0.02 };
+  const draft = recommendLineup(pool, leagueRules);
+  assert.equal(validateLineup(draft, pool, leagueRules).totalValue, 116);
+  assert.ok(draft.playerIds.includes("close keeper"));
+  assert.ok(!draft.playerIds.includes("close defender"));
+  assert.ok(!draft.playerIds.includes("below floor keeper"));
+});
+
+test("respects a starter-per-club restriction, fixed coach cost and available roles in spend mode", () => {
+  const pool = [...starters(), player("unavailable captain", "PT", 25, 10),
+    player("same club defender", "DF", 20, 10, "keeper"), player("available upgrade", "DF", 16, 9)];
+  const leagueRules = { ...rules, budget: 120, maxPlayers: 12, maxPlayersPerClub: 1, fixedCost: 4, fixedPlayerCount: 1,
+    captainEnabled: true, captainPositions: ["PT"], captainMaxValue: 20, sportingToleranceRatio: 0.02 };
+  const draft = recommendLineup(pool, leagueRules);
+  assert.equal(draft.captainId, "keeper");
+  assert.ok(draft.playerIds.includes("available upgrade"));
+  assert.ok(!draft.playerIds.includes("same club defender"));
+  assert.deepEqual(validateLineup(draft, pool, leagueRules), { errors: [], totalValue: 120, playerCount: 12 });
+});

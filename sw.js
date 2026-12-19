@@ -1,5 +1,5 @@
-const CACHE_NAME = "radar-fantasy-shell-v106";
-const APP_SHELL = ["./", "./index.html", "./styles.css?v=93", "./app.js?v=156", "./fantasy-lineup-engine.js?v=2", "./market-ai-advisor.js", "./data.js", "./assets/app-icon.png", "./assets/football-pitch-turf.webp"];
+const CACHE_NAME = "radar-fantasy-shell-v107";
+const APP_SHELL = ["./", "./index.html", "./styles.css?v=93", "./app.js?v=157", "./fantasy-lineup-engine.js?v=3", "./market-ai-advisor.js", "./data.js", "./assets/app-icon.png", "./assets/football-pitch-turf.webp"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => null));

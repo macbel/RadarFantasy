@@ -217,8 +217,8 @@ const BIWENGER_SESSION_KEY = "biwenger-session";
 const FUTBOL_FANTASY_SESSION_KEY = "futbolfantasy-session";
 const APP_UPDATE_CHECK_KEY = "radar-fantasy.update-check.v1";
 const FANTASY_SETTINGS_TAB_KEY = "radar-fantasy.settings-platform.v1";
-const APP_VERSION = "3.16.3";
-const APP_VERSION_CODE = 81;
+const APP_VERSION = "3.16.4";
+const APP_VERSION_CODE = 82;
 const DEFAULT_MOBILE_API_BASE_URL = "https://alufi.es/fms";
 const ANDROID_UPDATE_MANIFEST_URL = "https://alufi.es/fms/android-update.json";
 const LATEST_RELEASE_API_URL = "https://api.github.com/repos/macbel/RadarFantasy/releases/latest";
@@ -14242,7 +14242,7 @@ const generateFantasyDraft = async (context) => {
   try {
     await yieldToInterface();
     if (!stillCurrent()) return;
-    const rules = { ...context.rules, formations: [formationName] };
+    const rules = { ...context.rules, formations: [formationName], sportingToleranceRatio: 0.02 };
     const draft = window.FantasyLineupEngine?.recommendLineup(context.players, rules, signals);
     if (!draft) throw new Error(`No se encontró un once válido para la formación ${formationName} con el presupuesto y las reglas de esta jornada.`);
     record.sourcesText = sourcesText;

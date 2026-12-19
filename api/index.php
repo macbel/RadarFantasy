@@ -615,7 +615,7 @@ if ($route === '/biwenger/import' && $requestMethod === 'POST') {
             'maximumBid' => $import['finance']['maximumBid'] ?? ($sessionState['maximumBid'] ?? null)
         ]);
         persist_biwenger_device_session($biwengerSessionsDb, $biwengerSessionsPath, $_SESSION['biwenger']);
-        send_json(200, $import);
+        send_json(200, ['leagueId' => (int)($sessionState['leagueId'] ?? 0)] + $import);
     } catch (Throwable $error) {
         send_json(502, ['error' => $error->getMessage() ?: 'No se pudo importar desde Biwenger']);
     }
@@ -2581,7 +2581,7 @@ function biwenger_import_players(array $session, string $kind, int $timeoutSecon
         if (!array_key_exists('sales', $marketData) && !array_key_exists('loans', $marketData) && !array_key_exists('auctions', $marketData)) {
             throw new RuntimeException('Biwenger market schema unavailable');
         }
-        $rawMarketCount = count(biwenger_market_entries($marketData));
+        $rawMarketCount = 0;
         $offerReadStatus = 'ready';
         $offerMap = [];
         try {
@@ -2604,6 +2604,7 @@ function biwenger_import_players(array $session, string $kind, int $timeoutSecon
             if (!is_array($sale)) continue;
             $saleOwner = biwenger_sale_owner_payload($sale);
             if ((int)($saleOwner['id'] ?? 0) === $userId) continue;
+            $rawMarketCount++;
             $entry = biwenger_sale_with_catalog($sale, $catalog);
             if (!$entry) continue;
             $playerId = (int)($entry['id'] ?? 0);

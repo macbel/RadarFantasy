@@ -83,7 +83,7 @@
     </script>
     <link rel="icon" href="assets/app-icon.png?v=5" type="image/png" />
     <link rel="manifest" href="manifest.webmanifest?v=11" />
-    <link rel="stylesheet" href="styles.css?v=94" />
+    <link rel="stylesheet" href="styles.css?v=95" />
   </head>
   <body>
     <main class="auth-gate" id="auth-gate" aria-label="Acceso a Radar Fantasy">
@@ -298,26 +298,28 @@
             <button class="ghost-button view-sync-retry" type="button" data-sync-retry hidden>Reintentar</button>
           </div>
           <div class="home-mobile-shell">
-            <section class="home-welcome">
-              <div>
-                <p class="eyebrow" id="home-date-label">Resumen diario</p>
-                <h3>Tu día fantasy</h3>
-                <span id="home-sync-label">Datos guardados en este dispositivo</span>
-              </div>
-            </section>
+            <div class="home-matchday">
+              <section class="home-welcome">
+                <div>
+                  <p class="eyebrow" id="home-date-label">Resumen diario</p>
+                  <h3>Tu día fantasy</h3>
+                  <span id="home-sync-label">Datos guardados en este dispositivo</span>
+                </div>
+              </section>
 
-            <section class="home-primary-action" id="fantasy-home-action" hidden>
-              <h3>Alineación de la jornada</h3>
-              <p>Prepara tu once con el presupuesto y las reglas de esta liga.</p>
-              <button class="primary-button" type="button" id="fantasy-home-open">Preparar alineación</button>
-            </section>
+              <section class="home-primary-action" id="fantasy-home-action" hidden>
+                <h3>Alineación de la jornada</h3>
+                <p>Prepara tu once con el presupuesto y las reglas de esta liga.</p>
+                <button class="primary-button" type="button" id="fantasy-home-open">Preparar alineación</button>
+              </section>
 
-            <section class="home-primary-action" id="home-primary-action">
-              <p class="eyebrow">Acción recomendada</p>
-              <h3 id="home-action-title">Preparando tu recomendación</h3>
-              <p id="home-action-copy">Usaremos el mercado y tu plantilla guardados para destacar una sola decisión.</p>
-              <button class="primary-button" type="button" id="home-action-button">Revisar mercado</button>
-            </section>
+              <section class="home-primary-action" id="home-primary-action">
+                <p class="eyebrow">Acción recomendada</p>
+                <h3 id="home-action-title">Preparando tu recomendación</h3>
+                <p id="home-action-copy">Usaremos el mercado y tu plantilla guardados para destacar una sola decisión.</p>
+                <button class="primary-button" type="button" id="home-action-button">Revisar mercado</button>
+              </section>
+            </div>
 
             <div id="home-decision-hub"></div>
             <section class="home-league-panel" aria-labelledby="home-league-panel-title">
@@ -1340,7 +1342,7 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
                     <p class="eyebrow">Aplicaci&oacute;n m&oacute;vil</p>
                     <h3>Actualizaciones</h3>
                   </div>
-                  <span class="app-version-badge" id="app-current-version">v3.17.0</span>
+                  <span class="app-version-badge" id="app-current-version">v3.17.1</span>
                 </div>
                 <p class="settings-help">La app comprueba autom&aacute;ticamente si existe una versi&oacute;n nueva. En Android te llevar&aacute; a instalar el APK; el sistema pedir&aacute; tu confirmaci&oacute;n.</p>
                 <div class="biwenger-actions">
@@ -1699,6 +1701,6 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
     <script src="https://www.scorebat.com/embed/embed.js?v=arrv" id="scorebat-jssdk" defer></script>
     <script src="market-ai-advisor.js?v=2"></script>
     <script src="fantasy-lineup-engine.js?v=3"></script>
-    <script src="app.js?v=158"></script>
+    <script src="app.js?v=159"></script>
   </body>
 </html>

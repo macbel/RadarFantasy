@@ -217,8 +217,8 @@ const BIWENGER_SESSION_KEY = "biwenger-session";
 const FUTBOL_FANTASY_SESSION_KEY = "futbolfantasy-session";
 const APP_UPDATE_CHECK_KEY = "radar-fantasy.update-check.v1";
 const FANTASY_SETTINGS_TAB_KEY = "radar-fantasy.settings-platform.v1";
-const APP_VERSION = "3.17.0";
-const APP_VERSION_CODE = 83;
+const APP_VERSION = "3.17.1";
+const APP_VERSION_CODE = 84;
 const DEFAULT_MOBILE_API_BASE_URL = "https://alufi.es/fms";
 const ANDROID_UPDATE_MANIFEST_URL = "https://alufi.es/fms/android-update.json";
 const LATEST_RELEASE_API_URL = "https://api.github.com/repos/macbel/RadarFantasy/releases/latest";
@@ -7129,6 +7129,7 @@ const beginDataSync = (message = "Sincronizando la información más reciente...
     if (cancelButton) cancelButton.disabled = false;
   }
   dataSyncDepth += 1;
+  if (dataSyncDepth === 1) renderViewSync();
   window.clearTimeout(dataSyncHideTimer);
   updateDataSync(message, "busy");
   if (dataSyncRunsSilently) {
@@ -7149,6 +7150,7 @@ const beginDataSync = (message = "Sincronizando la información más reciente...
 const endDataSync = ({ error = "" } = {}) => {
   dataSyncDepth = Math.max(0, dataSyncDepth - 1);
   if (dataSyncDepth > 0) return;
+  renderViewSync();
   window.clearTimeout(dataSyncShowTimer);
   dataSyncShowTimer = null;
   const popup = qs("#data-sync-popup");
@@ -8336,8 +8338,9 @@ const mergePlayerHealth = (previousHealth = {}, freshHealth = {}) => {
   return previousHealth?.status ? previousHealth : freshHealth;
 };
 
-const mergeFreshBiwengerPlayers = (freshPlayers, previousPlayers = state.players) => {
+const mergeFreshBiwengerPlayers = (freshPlayers, previousPlayers = state.players, { preserveBids = false } = {}) => {
   const previousByKey = new Map((previousPlayers || []).map((player) => [playerMergeKey(player), player]));
+  const bidFields = ["offerId", "hasBid", "bidAmount", "myBidAmount", "bidStatus", "myBidStatus"];
   return freshPlayers.map((fresh) => {
     const previous = previousByKey.get(playerMergeKey(fresh));
     if (!previous) return fresh;
@@ -8346,6 +8349,7 @@ const mergeFreshBiwengerPlayers = (freshPlayers, previousPlayers = state.players
     return {
       ...previous,
       ...fresh,
+      ...(preserveBids ? Object.fromEntries(bidFields.map((field) => [field, previous[field]])) : {}),
       media: mergePlayerMedia(previous.media, fresh.media),
       sourceLinks: { ...(fresh.sourceLinks || {}), ...(previous.sourceLinks || {}) },
       sourceSummary: mergeSourceSummaries(previous.sourceSummary, fresh.sourceSummary),
@@ -8863,10 +8867,10 @@ const importFromBiwenger = async (kind, options = {}) => {
     if (!response.ok) {
       throw new Error(payload.error || describeApiError(response.status, "/api/biwenger/import"));
     }
-    if (!Array.isArray(payload.players) || !leaguePayloadMatches(payload, scope.leagueId)
-      || (signal && payload.leagueName && normalize(payload.leagueName) !== normalize(state.biwenger.leagueName))) {
+    if (!Array.isArray(payload.players) || !leaguePayloadMatches(payload, scope.leagueId)) {
       throw new Error("Biwenger no devolvió datos válidos para la liga activa.");
     }
+    const offersPartial = kind === "market" && payload.marketStatus === "partial";
     if (kind === "market") {
       const raw = Number(payload.marketCounts?.raw);
       const normalized = Number(payload.marketCounts?.normalized);
@@ -8875,16 +8879,17 @@ const importFromBiwenger = async (kind, options = {}) => {
         || raw < 0 || normalized < 0 || (raw > 0 && normalized === 0)) {
         throw new Error("El mercado de Biwenger no tiene un formato válido. Se conservan los jugadores guardados.");
       }
-      if (payload.marketStatus === "partial") {
-        if (signal) throw new Error("Biwenger ha devuelto un mercado parcial. Se conservan los últimos datos guardados.");
-        setBiwengerStatus("Mercado parcial: Biwenger no ha confirmado las ofertas. Reintenta la sincronización.", "error");
-      }
+    }
+    const finance = { ...payload.finance };
+    if (offersPartial) {
+      delete finance.activeBids;
+      delete finance.bidTotal;
     }
 
     const signature = biwengerImportSignature(kind, payload);
     const unchanged = Boolean(options.previousSignature && options.previousSignature === signature);
     if (unchanged && options.incremental) {
-      mergeFinance(payload.finance || {});
+      mergeFinance(finance);
       renderFinance();
       updateDataSync(`${kind === "team" ? "Plantilla" : "Mercado"} sin cambios. Se reutilizan los datos guardados.`, "ready");
       setBiwengerStatus(`${kind === "team" ? "Plantilla" : "Mercado"} sin cambios desde la última revisión.`, "ready");
@@ -8892,7 +8897,7 @@ const importFromBiwenger = async (kind, options = {}) => {
     }
 
     const importedPlayers = hydrateImportedPlayers(payload.players || []);
-    mergeFinance(payload.finance || {});
+    mergeFinance(finance);
     if (payload.competition) {
       state.competition = biwengerCompetitionToLocal(payload.competition);
       qs("#competition-select").value = state.competition;
@@ -8948,7 +8953,10 @@ const importFromBiwenger = async (kind, options = {}) => {
         setTeamStatus(`Plantilla importada y enriquecida: ${state.teamPlayers.length} jugadores.`, "ready");
       }
     } else {
-      state.players = removeTeamPlayersFromMarket(mergeFreshBiwengerPlayers(importedPlayers, state.players), state.teamPlayers);
+      state.players = removeTeamPlayersFromMarket(
+        mergeFreshBiwengerPlayers(importedPlayers, state.players, { preserveBids: offersPartial }),
+        state.teamPlayers
+      );
       if (!signal || !state.players.some((player) => player.id === state.selectedPlayerId)) state.selectedPlayerId = null;
       invalidateCalculatedViews();
       qs("#market-text").value = biwengerPlayersToText(state.players);
@@ -9004,7 +9012,7 @@ const importFromBiwenger = async (kind, options = {}) => {
       setOcrStatus(message, "error");
     }
     setBiwengerStatus(message, "error");
-    return failed;
+    return options.returnMeta ? { ...failed, error: message } : failed;
   } finally {
     if (!signal) {
       setBiwengerBusy(false);
@@ -15229,6 +15237,7 @@ const viewSyncLabels = {
 };
 let viewSync = null;
 let viewSyncInterruption = null;
+let fullMobileRefresh = false;
 
 const viewSyncSections = (view) => {
   const sections = [];
@@ -15262,7 +15271,7 @@ const renderViewSync = () => {
   const storageId = viewSyncStorageId();
   const timestamps = storageId ? readJsonStorage(VIEW_SYNC_TIMES_KEY, {})[storageId] || {} : {};
   const offline = document.documentElement.dataset.connectionMode === "offline";
-  const backgroundBusy = state.biwenger.importing || state.autoSync.running;
+  const backgroundBusy = Boolean(state.biwenger.importing || state.autoSync.running || dataSyncDepth || fullMobileRefresh);
   const needsLinkedLeague = state.biwenger.authenticated && !Number(activeLeague()?.biwengerLeagueId || 0);
   const cachedAt = viewSyncTime(activeLeague()?.updatedAt);
   for (const row of qsa("[data-sync-view]")) {
@@ -15284,21 +15293,27 @@ const renderViewSync = () => {
     if (pending.length) message = `Actualizando ${viewSyncLabels[pending[0]].toLocaleLowerCase("es")}. ${previous}`;
     else if (offline) message = `Sin conexión. ${previous}`;
     else if (viewSyncInterruption) message = `Se detuvo la actualización de la liga anterior. ${previous}`;
-    else if (failures.length) message = `Actualización incompleta en ${failures.map((section) => viewSyncLabels[section]).join(", ")}. ${previous}`;
+    else if (backgroundBusy) message = `Actualizando datos de la liga en segundo plano. ${previous}`;
+    else if (failures.length) {
+      const detail = failures.map((section) => viewSync.errors.get(section)).find(Boolean);
+      message = `Actualización incompleta en ${failures.map((section) => viewSyncLabels[section]).join(", ")}. ${detail ? `${detail} ` : ""}${previous}`;
+    }
     else if (needsLinkedLeague) message = `Selecciona una liga de Biwenger para actualizar. ${previous}`;
+    else if (!state.biwenger.authenticated) message = `Conecta Biwenger para actualizar. ${previous}`;
     button.disabled = disabled;
     retry.disabled = disabled;
     retry.hidden = !failures.length || offline;
-    row.dataset.syncState = pending.length ? "busy" : failures.length ? "error" : "ready";
+    row.dataset.syncState = pending.length || backgroundBusy ? "busy" : failures.length ? "error" : "ready";
     if (status.textContent !== message) status.textContent = message;
   }
   const global = qs("#global-mobile-refresh");
-  if (global) global.disabled = Boolean(viewSync?.controller || backgroundBusy || offline || needsLinkedLeague);
+  if (global) global.disabled = Boolean(viewSync?.controller || backgroundBusy || offline);
 };
 
 const refreshVisibleSections = async (view, { retryOnly = false } = {}) => {
   renderViewSync();
-  if (!state.auth.authenticated || viewSync?.controller || state.biwenger.importing || state.autoSync.running) return;
+  if (!state.auth.authenticated || viewSync?.controller || state.biwenger.importing
+    || state.autoSync.running || dataSyncDepth || fullMobileRefresh) return;
   if (document.documentElement.dataset.connectionMode === "offline") {
     renderViewSync();
     return;
@@ -15313,6 +15328,7 @@ const refreshVisibleSections = async (view, { retryOnly = false } = {}) => {
   const controller = new AbortController();
   const job = {
     scope, controller, pending: sections, failures: viewSync?.failures || new Set(),
+    errors: viewSync?.errors || new Map(),
     accountId: state.auth.user?.id, localLeagueId: state.activeLeagueId
   };
   viewSyncInterruption = null;
@@ -15320,9 +15336,9 @@ const refreshVisibleSections = async (view, { retryOnly = false } = {}) => {
   const { signal } = controller;
   const isCurrent = () => viewSync === job && scope.isCurrent() && !signal.aborted;
   const actions = {
-    team: () => importFromBiwenger("team", { deferFollowUp: true, signal }),
+    team: () => importFromBiwenger("team", { deferFollowUp: true, returnMeta: true, signal }),
     lineup: () => loadFantasyTeam({ force: true, signal }),
-    market: () => importFromBiwenger("market", { deferFollowUp: true, signal }),
+    market: () => importFromBiwenger("market", { deferFollowUp: true, returnMeta: true, signal }),
     operations: async () => {
       const operations = await loadBiwengerOperations(false, { signal });
       if (!isCurrent() || !operations || operations.status === "partial") return false;
@@ -15337,10 +15353,12 @@ const refreshVisibleSections = async (view, { retryOnly = false } = {}) => {
     while (job.pending.length && isCurrent()) {
       const [section] = job.pending;
       try {
-        if (!await ensureLeagueCenterSession(scope) || !isCurrent()) return;
+        const sessionReady = await ensureLeagueCenterSession(scope);
+        if (!isCurrent()) return;
+        if (!sessionReady) throw new Error("No se pudo confirmar la sesión de Biwenger.");
         const result = await actions[section]();
         if (!isCurrent()) return;
-        if (!result) throw new Error(viewSyncLabels[section]);
+        if (!result || result.success === false) throw new Error(result?.error || "");
         const id = viewSyncStorageId();
         if (id) {
           const timestamps = readJsonStorage(VIEW_SYNC_TIMES_KEY, {});
@@ -15348,10 +15366,12 @@ const refreshVisibleSections = async (view, { retryOnly = false } = {}) => {
           writeJsonStorage(VIEW_SYNC_TIMES_KEY, timestamps);
         }
         job.failures.delete(section);
+        job.errors.delete(section);
         if (isViewActive("home")) renderHome();
       } catch (error) {
         if (!isCurrent()) return;
         job.failures.add(section);
+        job.errors.set(section, error?.message || "");
       }
       job.pending = job.pending.slice(1);
       renderViewSync();
@@ -15403,17 +15423,26 @@ const refreshAllSettingsManually = async ({ reason = "manual" } = {}) => {
   }
   const requestedLeagueId = state.activeLeagueId;
   const requestedBiwengerLeagueId = Number(activeLeague()?.biwengerLeagueId || 0);
+  const requestedAccountId = state.auth.user?.id;
+  const sameSelection = () => requestedLeagueId === state.activeLeagueId
+    && requestedAccountId === state.auth.user?.id
+    && (!requestedBiwengerLeagueId || requestedBiwengerLeagueId === Number(activeLeague()?.biwengerLeagueId || 0));
+  const checkSelection = () => {
+    if (!sameSelection()) throw new Error("Se detuvo la actualización de la liga anterior.");
+  };
   const failures = [];
   const attemptRefreshStep = async (statusText, failureLabel, action) => {
+    checkSelection();
     throwIfDataSyncCancelled();
     updateDataSync(statusText);
     try {
       const result = await action();
+      checkSelection();
       if (result === false) throw new Error(failureLabel);
       throwIfDataSyncCancelled();
       return true;
     } catch (error) {
-      if (isDataSyncCancellation(error)) throw error;
+      if (!sameSelection() || isDataSyncCancellation(error)) throw error;
       failures.push(`${failureLabel}: ${error?.message || "sin respuesta"}`);
       return false;
     }
@@ -15423,14 +15452,6 @@ const refreshAllSettingsManually = async ({ reason = "manual" } = {}) => {
     : "Actualizando todos los datos y secciones de la liga...");
   try {
     await attemptRefreshStep("Sincronizando ligas y sesión de Biwenger...", "Ligas y sesión", refreshLeagueSettingsManually);
-    const requestedLeague = state.leagues.find((league) => league.id === requestedLeagueId)
-      || state.leagues.find((league) => requestedBiwengerLeagueId > 0
-        && Number(league.biwengerLeagueId || 0) === requestedBiwengerLeagueId);
-    if (requestedLeague && requestedLeague.id !== state.activeLeagueId) {
-      selectLocalLeague(requestedLeague.id);
-      applyLeague(requestedLeague);
-      renderLeagueSelector();
-    }
     if (!state.biwenger.authenticated) {
       setBiwengerStatus("Conecta Biwenger para actualizar los datos de tu liga.", "error");
       return false;
@@ -15555,9 +15576,17 @@ const initNavigation = () => {
     row.querySelector("[data-sync-start]").addEventListener("click", () => void refreshVisibleSections(view));
     row.querySelector("[data-sync-retry]").addEventListener("click", () => void refreshVisibleSections(view, { retryOnly: true }));
   });
-  qs("#global-mobile-refresh")?.addEventListener("click", () => {
-    const view = activeViewName();
-    void refreshVisibleSections(["home", "team", "market"].includes(view) ? view : "home");
+  qs("#global-mobile-refresh")?.addEventListener("click", async () => {
+    if (!state.auth.authenticated || viewSync?.controller || dataSyncDepth || fullMobileRefresh) return;
+    fullMobileRefresh = true;
+    renderViewSync();
+    try {
+      await refreshAllSettingsManually({ reason: "manual" });
+      renderHome();
+    } finally {
+      fullMobileRefresh = false;
+      renderViewSync();
+    }
   });
 };
 

@@ -1,3 +1,8 @@
+# Versión 3.17.1
+
+- Aplica la navegación compacta, la cabecera de liga y las vistas de Sala táctica y Panel de ojeador en Inicio, Mi equipo y Mercado.
+- Recupera la actualización completa en móvil y distingue un fallo de pujas de un fallo del mercado.
+
 # Versión 3.17.0
 
 - Combina la estética de Sala táctica con las vistas compactas de Panel de ojeador en Inicio, Mi equipo y Mercado.

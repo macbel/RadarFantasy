@@ -16,7 +16,7 @@ context.apply({ id: 901, scoreId: 5, ownTeamRound: null });
 assert.equal(context.summary().total, null, 'Old round cannot survive round transition');
 context.apply({ id: 901, scoreId: 5, ownTeamRound: { ...official, roundId: 901, totalReliable: false, total: -2, known: 2, count: 11 } });
 assert.equal(context.summary().total, -2);
-assert.match(context.summary().label, /Subtotal/);
+assert.match(context.summary().label, /Puntos confirmados de 2 de 11 titulares/);
 context.apply({ id: 901, scoreId: 8, ownTeamRound: null });
 assert.equal(context.summary().total, null, 'Other scoring never retains official total');
 console.log('Own-round refresh fixtures passed');

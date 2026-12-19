@@ -1135,7 +1135,7 @@ officialOwnRound.scoreId = 2;
 if (currentOwnTeamRoundPoints().total !== null) throw new Error("Different scoring system must not populate current-round summary");
 officialOwnRound.scoreId = 8;
 officialOwnRound.totalReliable = false; officialOwnRound.known = 7; officialOwnRound.total = 24;
-if (currentOwnTeamRoundPoints().reliable || !currentOwnTeamRoundPoints().label.includes("Subtotal del once oficial (7/11)")) throw new Error("Partial official lineup points must be identified explicitly");
+if (currentOwnTeamRoundPoints().reliable || !currentOwnTeamRoundPoints().label.includes("Puntos confirmados de 7 de 11 titulares")) throw new Error("Partial official lineup points must be identified explicitly");
 officialOwnRound.total = null;
 if (currentOwnTeamRoundPoints().total !== null) throw new Error("Missing official total must not become zero or accumulated season points");
 officialOwnRound.total = 24;

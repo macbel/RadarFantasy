@@ -10576,9 +10576,9 @@ html:not([data-theme="day"]) .topbar::after {
 #home-decision-hub .decision-priorities > article { padding: 14px; border: 0; border-radius: 0; box-shadow: none; }
 #home-decision-hub .decision-priorities > article + article { border-top: 1px solid var(--line); }
 .workspace :is(.home-opportunity-list,.home-opportunity,.home-alert-summary) { border-radius: 0; background: var(--surface); box-shadow: none; }
-#team-view .team-season-summary { padding: 14px 16px; border-radius: 0; box-shadow: none; }
-#team-view .team-season-summary h3 { font-size: 20px; }
-#team-view .team-season-summary > strong { font-family: ui-monospace,monospace; color: var(--green); }
+#team-view .team-season-summary { padding: 10px 14px; gap: 8px 12px; border-radius: 0; box-shadow: none; }
+#team-view .team-season-summary h3 { font-size: 15px; }
+#team-view .team-season-summary > strong { font-size: 18px; line-height: 1.2; color: var(--green); }
 #team-view :is(.team-panel,.team-lineup-frame,.fantasy-team) { border-radius: 6px; background: var(--surface); box-shadow: none; }
 #team-view .team-panel { padding: 16px; }
 #team-view .team-finance-summary { gap: 0; border: 1px solid var(--line); }
@@ -10638,8 +10638,7 @@ html:not([data-theme="day"]) .topbar::after {
   .home-league-panel .home-metrics article { padding: 10px 8px; }
   .home-league-panel .home-metrics article strong { font-size: 18px; overflow-wrap: anywhere; }
   #team-view .team-panel { padding: 10px; }
-  #team-view .team-season-summary { padding: 12px; }
-  #team-view .team-season-summary h3 { font-size: 17px; }
+  #team-view .team-season-summary { padding: 10px; }
   #team-view .mobile-team-switch { border-radius: 4px; }
   #team-view .mobile-team-switch button { border-radius: 3px; }
   #market-view .daily-command-center { padding: 12px; }

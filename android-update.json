@@ -1,9 +1,9 @@
 {
-  "version": "3.18.3",
-  "versionCode": 88,
+  "version": "3.18.4",
+  "versionCode": 89,
   "packageName": "com.fantasymarketscout.app",
-  "apkUrl": "https://alufi.es/fms/Radar-Fantasy-Android-v3.18.3.apk",
-  "sha256": "a8923660ae661765a8c8149cb34ed34041517af5b278a97ad5a8403800db5437",
-  "size": 8219786,
-  "publishedAt": "2026-12-19T20:01:09.172Z"
+  "apkUrl": "https://alufi.es/fms/Radar-Fantasy-Android-v3.18.4.apk",
+  "sha256": "c8edbe7f43aecb421a7aac34ec91674bfab5de77119b16453ccfed29ce552879",
+  "size": 8219791,
+  "publishedAt": "2026-12-19T20:04:42.275Z"
 }

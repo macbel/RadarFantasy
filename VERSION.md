@@ -1,3 +1,7 @@
+# Versión 3.18.4
+
+- Reduce el tamaño del marcador de Mi equipo y aclara cuántos titulares tienen puntos confirmados.
+
 # Versión 3.18.3
 
 - Mi equipo consulta la clasificación de la jornada de la liga seleccionada para obtener el once y su puntuación. Distingue los datos pendientes de los errores de consulta.

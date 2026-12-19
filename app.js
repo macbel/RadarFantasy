@@ -221,8 +221,8 @@ const BIWENGER_SESSION_KEY = "biwenger-session";
 const FUTBOL_FANTASY_SESSION_KEY = "futbolfantasy-session";
 const APP_UPDATE_CHECK_KEY = "radar-fantasy.update-check.v1";
 const FANTASY_SETTINGS_TAB_KEY = "radar-fantasy.settings-platform.v1";
-const APP_VERSION = "3.18.3";
-const APP_VERSION_CODE = 88;
+const APP_VERSION = "3.18.4";
+const APP_VERSION_CODE = 89;
 const DEFAULT_MOBILE_API_BASE_URL = "https://alufi.es/fms";
 const ANDROID_UPDATE_MANIFEST_URL = "https://alufi.es/fms/android-update.json";
 const LATEST_RELEASE_API_URL = "https://api.github.com/repos/macbel/RadarFantasy/releases/latest";
@@ -13237,7 +13237,7 @@ const currentOwnTeamRoundPoints = () => {
   const updated = new Date(own.updatedAt || 0);
   const timestamp = updated.getTime() > 0 ? updated.toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "sin hora confirmada";
   if (own.totalReliable === true) return { total, reliable: true, label: `${roundName}${score ? ` · ${score}` : ""} · Total oficial · ${timestamp}` };
-  if (known > 0 && count > 0) return { total, reliable: false, label: `${roundName}${score ? ` · ${score}` : ""} · Subtotal del once oficial (${known}/${count}) · ${timestamp}` };
+  if (known > 0 && count > 0) return { total, reliable: false, label: `${roundName}${score ? ` · ${score}` : ""} · Puntos confirmados de ${known} de ${count} titulares · ${timestamp}` };
   return missing;
 };
 
@@ -13250,7 +13250,7 @@ const renderTeam = () => {
   const roundPoints = currentOwnTeamRoundPoints();
   const roundPointsEl = qs("#team-squad-points");
   if (roundPointsEl) {
-    roundPointsEl.textContent = roundPoints.total === null ? "S/D" : `${roundPoints.total.toLocaleString("es-ES")} pts${roundPoints.reliable ? "" : " (subtotal)"}`;
+    roundPointsEl.textContent = roundPoints.total === null ? "S/D" : `${roundPoints.total.toLocaleString("es-ES")} pts`;
     roundPointsEl.title = roundPoints.label;
     qs("#team-squad-points-status").textContent = roundPoints.label;
   }

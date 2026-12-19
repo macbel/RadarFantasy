@@ -1,3 +1,8 @@
+# Versión 3.16.3
+
+- Aprovecha mejor el presupuesto de la alineación automática entre propuestas con igual valoración deportiva y opciones de capitán y ariete equivalentes.
+- Usa un fondo de césped realista en los campos de las ligas Fantasy y con mercado.
+
 # Versión 3.16.2
 
 - Centra y limita el ancho del campo de Mi equipo en las ligas Fantasy.

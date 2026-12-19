@@ -3027,6 +3027,14 @@ input[type="range"] {
   white-space: nowrap;
 }
 
+.football-pitch,
+.fantasy-pitch {
+  background:
+    linear-gradient(180deg, rgb(6 39 23 / .32), rgb(6 39 23 / .48)),
+    url("assets/football-pitch-turf.webp") center / cover no-repeat,
+    #196442;
+}
+
 .football-pitch {
   position: relative;
   min-height: 640px;
@@ -3034,9 +3042,6 @@ input[type="range"] {
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.45);
   border-radius: 8px;
-  background:
-    linear-gradient(90deg, rgba(255, 255, 255, 0.06) 50%, transparent 50%) 0 0 / 18% 100%,
-    linear-gradient(180deg, #19714f, #126142);
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.18);
 }
 
@@ -10079,7 +10084,6 @@ html[data-theme="day"] .market-ai-advisor [data-ai="analyze"]:disabled {
   padding: clamp(.5rem, 2vw, 1.25rem);
   border: 1px solid #458c66;
   border-radius: .9rem;
-  background: repeating-linear-gradient(180deg, #196442 0 12.5%, #205b40 12.5% 25%);
 }
 
 .fantasy-pitch::before,

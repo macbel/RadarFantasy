@@ -138,3 +138,78 @@ test("includes a retained coach in price and roster limits", () => {
   assert.equal(recommendLineup(pool, { ...coachRules, maxPlayers: 11 }), null);
   assert.equal(recommendLineup(pool, { ...coachRules, budget: 124 }), null);
 });
+
+test("spends the 3-3-4 budget on sporting ties without buying a weaker player", () => {
+  const million = 1000000;
+  const base = [player("keeper", "PT", million),
+    ...["DF", "MC", "DL"].flatMap((position) => Array.from({ length: position === "DL" ? 4 : 3 },
+      (_, index) => player(`${position}${index}`, position, 2 * million)))];
+  const pool = [...base, player("keeper upgrade", "PT", 30 * million), player("defense upgrade", "DF", 42 * million),
+    player("midfield upgrade", "MC", 32 * million), player("weaker forward", "DL", 80 * million, 9.9)];
+  const leagueRules = { ...rules, formations: ["3-3-4"], budget: 120 * million };
+  const draft = recommendLineup(pool, leagueRules);
+  assert.equal(validateLineup(draft, pool, leagueRules).totalValue, 120 * million);
+  assert.ok(draft.playerIds.includes("keeper upgrade"));
+  assert.ok(draft.playerIds.includes("defense upgrade"));
+  assert.ok(draft.playerIds.includes("midfield upgrade"));
+  assert.ok(!draft.playerIds.includes("weaker forward"));
+  assert.deepEqual(draft.substituteIds, {});
+
+  const sportFirst = recommendLineup(pool.slice(0, -1), leagueRules, { keeper: 0.1 });
+  assert.ok(sportFirst.playerIds.includes("keeper"));
+  assert.equal(validateLineup(sportFirst, pool, leagueRules).totalValue, 91 * million);
+});
+
+test("combines intermediate equal-score choices to use the budget ceiling", () => {
+  const pool = [...starters(), player("keeper A", "PT", 40), player("keeper B", "PT", 33),
+    player("forward A", "DL", 48), player("forward B", "DL", 44)];
+  const leagueRules = { ...rules, budget: 167 };
+  const draft = recommendLineup(pool, leagueRules);
+  assert.ok(draft.playerIds.includes("keeper B"));
+  assert.ok(draft.playerIds.includes("forward B"));
+  assert.equal(validateLineup(draft, pool, leagueRules).totalValue, 167);
+});
+
+test("protects distinct role availability and sporting quality before filling the budget", () => {
+  const base = starters();
+  base.find(({ id }) => id === "keeper").score = 30;
+  base.find(({ id }) => id === "forward0").score = 28;
+  base.find(({ id }) => id === "forward1").score = 28;
+  const pool = [...base, player("ineligible captain", "PT", 32, 30),
+    player("ineligible striker", "DL", 35, 28), player("equivalent defender", "DF", 20)];
+  const leagueRules = { ...rules, budget: 167, captainEnabled: true, captainPositions: ["PT"], captainMaxValue: 20,
+    strikerEnabled: true, strikerPositions: ["DL"], strikerMaxValue: 20 };
+  const draft = recommendLineup(pool, leagueRules);
+  assert.equal(draft.captainId, "keeper");
+  assert.ok(["forward0", "forward1"].includes(draft.strikerId));
+  assert.ok(draft.playerIds.includes("equivalent defender"));
+  assert.equal(validateLineup(draft, pool, leagueRules).totalValue, 145);
+});
+
+test("keeps high sporting score when a large catalog has many equal-score players above a tight cap", () => {
+  let seed = 17819;
+  function random(bound) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 4) % bound;
+  }
+  const positions = ["PT", "DF", "MC", "DL"];
+  const pool = [60, 170, 170, 150].flatMap((size, positionIndex) => Array.from({ length: size }, (_, index) => {
+    const position = positions[positionIndex];
+    const alternate = positions[positionIndex === 3 ? 2 : positionIndex + 1];
+    const eligible = positionIndex > 0 && random(4) === 0 ? [position, alternate] : [position];
+    return {
+      ...player(`${position}${index}`, position, 0, 50 + 10 * random(4), undefined, eligible),
+      marketValue: 1000000 * (1 + random(11)), teamId: 1 + random(8), selectable: random(15) !== 0
+    };
+  }));
+  for (const candidate of pool) candidate.score += random(80) / 10;
+  const sportingBonuses = Object.fromEntries(pool.filter((_, index) => index % 17 === 0).map(({ id }) => [id, 12.5]));
+  const leagueRules = { ...rules, budget: 21000000, multiPosition: true, maxPlayersPerClub: 3,
+    formations: ["3-3-4", "4-4-2", "3-4-3", "4-3-3", "3-5-2", "4-5-1", "5-3-2"] };
+  const draft = recommendLineup(pool, leagueRules, sportingBonuses);
+  const selectedIds = new Set(draft.playerIds);
+  const score = pool.filter(({ id }) => selectedIds.has(id))
+    .reduce((total, { id, score }) => total + score + (sportingBonuses[id] || 0), 0);
+  assert.ok(score >= 1009.4 - 1e-9, `Sporting score ${score} fell below the prior recommendation`);
+  assert.deepEqual(validateLineup(draft, pool, leagueRules).errors, []);
+});

@@ -173,12 +173,20 @@
     return { selected, score, cost, changes };
   }
 
-  function compareSelections(left, right) {
-    return left.score - right.score || right.cost - left.cost;
+  function compareSelections(left, right, rules) {
+    const scoreDifference = left.score - right.score;
+    if (Math.abs(scoreDifference) > 1e-9) return scoreDifference;
+    if (rules.captainEnabled || rules.strikerEnabled) {
+      const leftRoles = left.roles ?? (left.roles = chooseRoles(left.selected, rules));
+      const rightRoles = right.roles ?? (right.roles = chooseRoles(right.selected, rules));
+      const roleDifference = leftRoles.count - rightRoles.count || leftRoles.score - rightRoles.score;
+      if (roleDifference) return roleDifference;
+    }
+    return left.cost - right.cost;
   }
 
   // The flow network enforces the club cap, unique players and exact positions together.
-  function assignPlayers(candidates, counts, clubLimit, maxNew, weight) {
+  function assignPlayers(candidates, counts, clubLimit, maxNew, weight, tieWeight) {
     const groupFor = clubLimit >= 11 ? (player) => player.previous : (player) => player.club;
     const groups = [...new Set(candidates.map(groupFor))];
     const groupNodes = new Map(groups.map((group, index) => [group, index + 1]));
@@ -188,17 +196,17 @@
     const graph = Array.from({ length: sink + 1 }, () => []);
     const assignmentEdges = [];
 
-    function edge(from, to, capacity, cost) {
-      const forward = { to, capacity, cost, reverse: graph[to].length };
+    function edge(from, to, capacity, cost, tieCost = 0) {
+      const forward = { to, capacity, cost, tieCost, reverse: graph[to].length };
       graph[from].push(forward);
-      graph[to].push({ to: from, capacity: 0, cost: -cost, reverse: graph[from].length - 1 });
+      graph[to].push({ to: from, capacity: 0, cost: -cost, tieCost: -tieCost, reverse: graph[from].length - 1 });
       return forward;
     }
 
     for (const [group, node] of groupNodes) edge(0, node, group === false ? maxNew : clubLimit, 0);
     candidates.forEach((player, index) => {
       const node = firstPlayer + index;
-      edge(groupNodes.get(groupFor(player)), node, 1, weight(player));
+      edge(groupNodes.get(groupFor(player)), node, 1, weight(player), tieWeight?.(player));
       for (const position of player.eligible) {
         const index = positions.indexOf(position);
         if (counts[index] > 0) {
@@ -211,6 +219,7 @@
 
     for (let assigned = 0; assigned < 11; assigned++) {
       const distance = Array(graph.length).fill(Infinity);
+      const tieDistance = Array(graph.length).fill(0);
       const previousNode = Array(graph.length);
       const previousEdge = Array(graph.length);
       const queued = Array(graph.length).fill(false);
@@ -224,8 +233,11 @@
         graph[from].forEach((current, index) => {
           if (!current.capacity || current.to === 0) return;
           const next = distance[from] + current.cost;
-          if (next >= distance[current.to] - 1e-9) return;
+          const nextTie = tieDistance[from] + current.tieCost;
+          if (next >= distance[current.to] - 1e-9
+            && !(tieWeight && next === distance[current.to] && nextTie < tieDistance[current.to])) return;
           distance[current.to] = next;
+          tieDistance[current.to] = nextTie;
           previousNode[current.to] = from;
           previousEdge[current.to] = index;
           if (!queued[current.to]) {
@@ -245,7 +257,7 @@
     return summarize(assignmentEdges.filter(({ connection }) => connection.capacity === 0));
   }
 
-  function refineSelection(candidates, counts, rules, best) {
+  function refineSelection(candidates, counts, rules, best, roleUpper, checks = 22000) {
     const groups = positions.map((position, index) => ({
       position, count: counts[index], players: candidates.filter((player) => player.eligible.includes(position))
     })).filter((group) => group.count > 0)
@@ -256,42 +268,51 @@
       group.previousSuffix = Array(players.length + 1).fill(0);
       for (const player of players) group.scorePrefix.push(group.scorePrefix.at(-1) + player.score);
       group.cheapest = Array.from({ length: players.length + 1 }, () => [0, ...Array(count).fill(Infinity)]);
+      group.dearest = Array.from({ length: players.length + 1 }, () => [0, ...Array(count).fill(-Infinity)]);
       for (let start = players.length - 1; start >= 0; start--) {
         group.previousSuffix[start] = group.previousSuffix[start + 1] + Number(players[start].previous);
         for (let remaining = 1; remaining <= count; remaining++) {
           group.cheapest[start][remaining] = Math.min(group.cheapest[start + 1][remaining],
             players[start].value + group.cheapest[start + 1][remaining - 1]);
+          group.dearest[start][remaining] = Math.max(group.dearest[start + 1][remaining],
+            players[start].value + group.dearest[start + 1][remaining - 1]);
         }
       }
     }
 
     const laterScores = Array(groups.length + 1).fill(0);
     const laterCosts = Array(groups.length + 1).fill(0);
+    const laterMaximumCosts = Array(groups.length + 1).fill(0);
     const laterMinimumChanges = Array(groups.length + 1).fill(0);
     for (let index = groups.length - 1; index >= 0; index--) {
       const group = groups[index];
       laterScores[index] = laterScores[index + 1] + group.scorePrefix[group.count];
       laterCosts[index] = laterCosts[index + 1] + group.cheapest[0][group.count];
+      laterMaximumCosts[index] = laterMaximumCosts[index + 1] + group.dearest[0][group.count];
       laterMinimumChanges[index] = laterMinimumChanges[index + 1] + Math.max(0, group.count - group.previousSuffix[0]);
     }
 
     const selected = [];
     const used = new Set();
     const clubs = new Map();
-    let remainingChecks = 22000;
+    let remainingChecks = checks;
 
     function search(groupIndex, start, remaining, score, cost, changes) {
       if (groupIndex === groups.length) {
         const result = { selected, score, cost, changes };
-        if (!best || compareSelections(result, best) > 0) best = { ...result, selected: [...selected] };
+        if (!best || compareSelections(result, best, rules) > 0) best = { ...result, selected: [...selected] };
         return;
       }
 
       const group = groups[groupIndex];
       const upperScore = score + group.scorePrefix[start + remaining] - group.scorePrefix[start] + laterScores[groupIndex + 1];
       const lowerCost = cost + group.cheapest[start][remaining] + laterCosts[groupIndex + 1];
-      if (lowerCost > rules.budget || (best && (upperScore < best.score - 1e-9
-        || (upperScore === best.score && lowerCost >= best.cost)))) return;
+      if (lowerCost > rules.budget || (best && upperScore < best.score - 1e-9)) return;
+      if (best && upperScore <= best.score + 1e-9) {
+        const upperCost = Math.min(rules.budget, cost + group.dearest[start][remaining] + laterMaximumCosts[groupIndex + 1]);
+        const roles = best.roles ?? (best.roles = chooseRoles(best.selected, rules));
+        if (upperCost <= best.cost && roles.count === roleUpper.count && roles.score >= roleUpper.score) return;
+      }
 
       for (let index = start; index <= group.players.length - remaining && remainingChecks > 0; index++) {
         remainingChecks--;
@@ -321,20 +342,35 @@
 
   function optimizeFormation(candidates, counts, rules) {
     const clubLimit = Math.min(11, Math.floor(rules.maxPlayersPerClub));
-    const solve = (weight) => assignPlayers(candidates, counts, clubLimit, rules.maxNew, weight);
-    const highest = solve((player) => -player.score);
-    if (!highest || (highest.cost <= rules.budget && highest.changes <= rules.maxNew)) return highest;
+    const solve = (weight, tieWeight) => assignPlayers(candidates, counts, clubLimit, rules.maxNew, weight, tieWeight);
+    const sportingWeight = (player) => -Math.round(player.score * 1e9);
+    const highest = solve(sportingWeight, (player) => -player.value);
+    if (!highest) return null;
+    const roleCandidates = (rules.captainEnabled || rules.strikerEnabled)
+      ? candidates.flatMap((player) => player.eligible.filter((position) => counts[positions.indexOf(position)] > 0)
+        .map((position) => ({ player, position }))) : [];
+    const roleUpper = chooseRoles(roleCandidates, rules);
+    const highestLegal = highest.cost <= rules.budget && highest.changes <= rules.maxNew;
+    if (highestLegal) {
+      highest.roles = chooseRoles(highest.selected, rules);
+      if (highest.roles.count === roleUpper.count && highest.roles.score >= roleUpper.score) return highest;
+    }
     const cheapest = solve((player) => player.value);
     if (!cheapest || cheapest.cost > rules.budget) return null;
 
-    let best = cheapest.changes <= rules.maxNew ? cheapest : null;
+    let best = highestLegal ? highest : null;
+    function consider(assignment) {
+      if (assignment.cost <= rules.budget && assignment.changes <= rules.maxNew
+        && (!best || compareSelections(assignment, best, rules) > 0)) best = assignment;
+    }
+    consider(cheapest);
+    const cheapestHighest = solve(sportingWeight, (player) => player.value);
+    consider(cheapestHighest);
     if (clubLimit < 11 && rules.maxNew < 11) {
       const maxValue = candidates.reduce((max, player) => Math.max(max, player.value), 0);
       const cheapestKeepingMost = solve((player) => player.value + (player.previous ? 0 : (maxValue + 1) * 11));
       if (cheapestKeepingMost.changes > rules.maxNew) return null;
-      if (cheapestKeepingMost.cost <= rules.budget && (!best || compareSelections(cheapestKeepingMost, best) > 0)) {
-        best = cheapestKeepingMost;
-      }
+      consider(cheapestKeepingMost);
 
       let tooManyChanges = cheapest;
       let fewChanges = cheapestKeepingMost;
@@ -342,7 +378,7 @@
         const penalty = (fewChanges.cost - tooManyChanges.cost) / (tooManyChanges.changes - fewChanges.changes);
         const assignment = solve((player) => player.value + (player.previous ? 0 : penalty + 1e-7));
         if (assignment.changes <= rules.maxNew) {
-          if (assignment.cost <= rules.budget && (!best || compareSelections(assignment, best) > 0)) best = assignment;
+          consider(assignment);
           if (assignment.changes === fewChanges.changes) break;
           fewChanges = assignment;
         } else {
@@ -353,22 +389,27 @@
     }
 
     let expensive = highest;
-    let affordable = cheapest;
+    let affordable = cheapestHighest.cost <= rules.budget ? cheapestHighest : cheapest;
     // Sample the value-versus-score boundary before refining combinations on either side of it.
     for (let iteration = 0; expensive.cost > rules.budget && iteration < 10; iteration++) {
       const penalty = (expensive.score - affordable.score) / (expensive.cost - affordable.cost);
       const assignment = solve(
         (player) => (penalty + Math.max(penalty * 1e-8, Number.EPSILON)) * player.value - player.score);
       if (assignment.cost <= rules.budget) {
-        if (assignment.changes <= rules.maxNew && (!best || compareSelections(assignment, best) > 0)) best = assignment;
-        if (compareSelections(assignment, affordable) <= 0) break;
+        consider(assignment);
+        if (assignment.score <= affordable.score) break;
         affordable = assignment;
       } else {
         if (assignment.cost === expensive.cost) break;
         expensive = assignment;
       }
     }
-    return refineSelection(candidates, counts, rules, best);
+    best = refineSelection(candidates, counts, rules, best, roleUpper);
+    if (best && Math.abs(best.score - highest.score) <= 1e-9 && best.cost < rules.budget) {
+      const higherValueFirst = [...candidates].sort((left, right) => right.score - left.score || right.value - left.value);
+      best = refineSelection(higherValueFirst, counts, rules, best, roleUpper, 12000);
+    }
+    return best;
   }
 
   function rolePositionAllowed(allowed, position) {
@@ -376,14 +417,20 @@
   }
 
   function chooseRoles(selected, rules) {
-    const captains = rules.captainEnabled ? selected.filter(({ player, position }) => player.value <= rules.captainMaxValue
-      && rolePositionAllowed(rules.captainPositions, position)) : [];
-    const strikers = rules.strikerEnabled ? selected.filter(({ player, position }) => player.value <= rules.strikerMaxValue
-      && rolePositionAllowed(rules.strikerPositions, position)) : [];
+    function eligible(enabled, maxValue, allowed, preferForward = false) {
+      if (!enabled) return [];
+      const ranked = selected.filter(({ player, position }) => player.value <= maxValue && rolePositionAllowed(allowed, position))
+        .sort((left, right) => right.player.score - left.player.score
+          || (preferForward ? Number(right.position === "DL") - Number(left.position === "DL") : 0));
+      const [first] = ranked;
+      return first ? [first, ranked.find(({ player }) => player.id !== first.player.id)].filter(Boolean) : [];
+    }
+    const captains = eligible(rules.captainEnabled, rules.captainMaxValue, rules.captainPositions);
+    const strikers = eligible(rules.strikerEnabled, rules.strikerMaxValue, rules.strikerPositions, true);
     let best = { count: -1, score: -Infinity, strikerForward: false };
     for (const captain of [null, ...captains]) {
       for (const striker of [null, ...strikers]) {
-        if (captain && captain === striker) continue;
+        if (captain && striker && captain.player.id === striker.player.id) continue;
         const count = Number(Boolean(captain)) + Number(Boolean(striker));
         const score = (captain?.player.score ?? 0) + (striker?.player.score ?? 0);
         const strikerForward = striker?.position === "DL";
@@ -393,7 +440,7 @@
         }
       }
     }
-    return { captainId: best.captainId, strikerId: best.strikerId };
+    return best;
   }
 
   function recommendLineup(players, rawRules, signals) {
@@ -410,15 +457,17 @@
       const counts = formationSlots(formationName, rules);
       if (!counts) continue;
       const lineup = optimizeFormation(candidates, counts, rules);
-      if (lineup && (!best || compareSelections(lineup, best) > 0)) best = { ...lineup, formationName };
+      if (lineup && (!best || compareSelections(lineup, best, rules) > 0)) best = { ...lineup, formationName };
     }
     if (!best) return null;
     best.selected.sort((left, right) => positions.indexOf(left.position) - positions.indexOf(right.position)
       || right.player.score - left.player.score || left.player.id.localeCompare(right.player.id));
+    const { captainId, strikerId } = chooseRoles(best.selected, rules);
     return {
       formationName: best.formationName,
       playerIds: best.selected.map(({ player }) => player.id),
-      ...chooseRoles(best.selected, rules),
+      captainId,
+      strikerId,
       substituteIds: {}
     };
   }

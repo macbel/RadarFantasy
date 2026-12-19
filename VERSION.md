@@ -1,3 +1,7 @@
+# Versión 3.18.1
+
+- El selector Plantilla y Alineación aparece solo en el diseño compacto de Mi equipo.
+
 # Versión 3.18.0
 
 - Mi equipo usa los puntos del sistema de la liga y conserva el historial de las ligas que ya no están activas fuera del selector.

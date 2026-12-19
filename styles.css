@@ -9479,6 +9479,7 @@ html[data-theme="day"] .home-opportunity-list {
 }
 
 /* One Team layout breakpoint for the tab switch and both content columns. */
+#team-view .mobile-team-switch { display: none; }
 @media (max-width: 900px) {
   #team-view .mobile-team-switch {
     display: grid;

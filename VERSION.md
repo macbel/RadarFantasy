@@ -1,3 +1,9 @@
+# Versión 3.17.0
+
+- Combina la estética de Sala táctica con las vistas compactas de Panel de ojeador en Inicio, Mi equipo y Mercado.
+- Mi equipo en Fantasy permite alternar entre el campo y la lista del once.
+- La actualización muestra el estado por sección, permite reintentar los fallos parciales y aísla los resultados por liga.
+
 # Versión 3.16.4
 
 - La alineación automática prioriza el presupuesto entre onces cuya valoración deportiva queda a un máximo del 2 % de la mejor propuesta encontrada. Respeta la formación, las reglas de la liga y la disponibilidad de capitán y ariete.

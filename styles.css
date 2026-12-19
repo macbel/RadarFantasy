@@ -9986,7 +9986,7 @@ html[data-theme="day"] .market-ai-advisor [data-ai="analyze"]:disabled {
   [data-league-tab="assistant"], [data-league-tab="targets"], [data-league-tab="bids"], [data-league-tab="sales"],
   [data-league-panel="assistant"], [data-league-panel="targets"], [data-league-panel="bids"], [data-league-panel="sales"],
   #home-primary-action, #home-decision-hub, #home-alert-summary,
-  #team-view > :not(.fantasy-team), #team-alerts-button, #refresh-sources, #analyze-market,
+  #team-view > :not(.fantasy-team, .view-sync), #team-alerts-button, #refresh-sources, #analyze-market,
   #biwenger-import-market, #refresh-market-settings, #refresh-daily-plan-settings,
   .pay-clause, .rival-player-row .clause-badge, .rival-player-row .bid-badge, #rival-intelligence, #ff-sync-team
 ) { display: none !important; }
@@ -10260,3 +10260,285 @@ html[data-theme="day"] .market-ai-advisor [data-ai="analyze"]:disabled {
 #fantasy-player-picker [hidden] { display: none; }
 #fantasy-picker-budget, #fantasy-picker-clear-role { margin-block-end: .6rem; }
 .fantasy-player-result[aria-current="true"] { border-color: var(--ink); }
+
+/* Hybrid layout: tactical emphasis with compact league and player information. */
+:root {
+  --tactical-cover: linear-gradient(105deg, #10271ff5 12%, #17402cde 72%, #123524c4);
+  --active-nav-bg: #263d34;
+  --primary-action-ink: #152414;
+}
+
+html:not([data-theme="day"]) {
+  --bg: #0c1722;
+  --surface: #142434;
+  --surface-soft: #1b2e3e;
+  --panel: #132332;
+  --ink: #edf4fa;
+  --muted: #a9bdcb;
+  --line: #2e4355;
+  --green: #b9ef71;
+  --gold: #f2bf63;
+}
+
+html[data-theme="day"] {
+  --tactical-cover: linear-gradient(105deg, #edf9eef5 12%, #deefdfef 72%, #d2e8d8e8);
+  --active-nav-bg: #d3ebe0;
+}
+
+html:not([data-theme="day"]) body {
+  background: var(--bg);
+}
+
+html:not([data-theme="day"]) :is(.sidebar, .mobile-nav-bar) {
+  background: #101d2a;
+}
+
+.app-shell :is(.nav-item, .mobile-nav-item).active {
+  border-color: var(--green);
+  color: var(--green);
+  background: var(--active-nav-bg);
+}
+
+html:not([data-theme="day"]) .workspace .primary-button {
+  border-color: var(--green);
+  color: var(--primary-action-ink);
+  background: var(--green);
+}
+
+.workspace .topbar,
+.workspace .topbar.has-league-cover {
+  min-height: 0;
+  row-gap: 8px;
+  border-color: var(--line);
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+html:not([data-theme="day"]) .topbar::after {
+  background: linear-gradient(90deg, #101d2afa, #101d2ad9 62%, #101d2a82);
+}
+
+.topbar-league-identity small {
+  color: var(--green);
+}
+
+.topbar-league-identity img,
+.topbar-league-copy > .mobile-league-trigger {
+  border-color: var(--line);
+}
+
+.home-mobile-shell {
+  width: 100%;
+  max-width: 1280px;
+  align-items: start;
+  gap: 14px;
+}
+
+.home-mobile-shell .home-welcome {
+  padding: 0 2px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.home-mobile-shell .home-primary-action,
+#home-decision-hub > .home-section:first-child,
+#market-view .market-decision-center,
+#team-view .team-lineup-frame,
+#team-view .fantasy-team {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--tactical-cover), url("assets/football-pitch-turf.webp") center / cover;
+}
+
+.home-mobile-shell .home-primary-action {
+  padding: clamp(18px, 3.5vw, 36px);
+  align-content: center;
+}
+
+.home-primary-action > h3 {
+  max-width: 24ch;
+  font-size: clamp(1.75rem, 3.2vw, 3.65rem);
+  line-height: 1.02;
+  overflow-wrap: anywhere;
+}
+
+.home-primary-action > p:not(.eyebrow) {
+  max-width: 52ch;
+}
+
+.home-primary-action .eyebrow,
+.team-season-summary .eyebrow,
+.fantasy-team-heading .eyebrow {
+  color: var(--green);
+}
+
+.home-league-panel,
+.home-mobile-shell > .home-section,
+#home-decision-hub > .home-section,
+#market-view :is(.market-analysis-center, .market-top-five, .table-panel, .detail-panel),
+#team-view .team-season-summary {
+  min-width: 0;
+  padding: clamp(12px, 2vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background-color: var(--surface);
+}
+
+.home-league-panel > h3 {
+  margin: 0 0 7px;
+  font-size: 1.2rem;
+}
+
+.home-league-panel .home-metrics {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.home-league-panel .home-metrics article {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 9px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.home-league-panel .home-metrics article strong,
+.team-season-summary > strong {
+  font-variant-numeric: tabular-nums;
+}
+
+#home-decision-hub > .home-section:first-child {
+  background-color: var(--surface);
+}
+
+#home-decision-hub .decision-priorities > article {
+  background: var(--surface);
+  min-width: 0;
+}
+
+#team-view .team-season-summary {
+  margin-bottom: 14px;
+}
+
+#market-view .market-plan,
+#team-view .fantasy-controls {
+  min-width: 0;
+}
+
+#market-view .market-analysis-tabs button[aria-selected="true"],
+#team-view .mobile-team-switch button[aria-selected="true"] {
+  border-color: var(--green);
+  background: var(--active-nav-bg);
+}
+
+.view-sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.view-sync-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.view-sync-status:empty,
+.view-sync-retry[hidden] {
+  display: none;
+}
+
+.view-sync-button,
+.view-sync-retry {
+  max-width: 100%;
+}
+
+@media (min-width: 1080px) {
+  .home-mobile-shell {
+    grid-template-columns: minmax(0, 1.6fr) minmax(230px, 1fr);
+  }
+
+  .home-mobile-shell > * {
+    grid-column: 1 / -1;
+  }
+
+  .home-mobile-shell > .home-primary-action {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: stretch;
+  }
+
+  .home-mobile-shell > .home-league-panel {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: stretch;
+  }
+
+  .home-mobile-shell > .home-primary-action:not([hidden]) {
+    min-height: 190px;
+  }
+
+  .home-mobile-shell:not(:has(.home-primary-action:not([hidden]))) > .home-league-panel {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
+
+.fantasy-lineup-heading, .fantasy-layout-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+}
+.fantasy-lineup-heading { justify-content: space-between; margin-block: 1rem .7rem; }
+.fantasy-lineup-heading h4 { margin: 0; }
+.fantasy-layout-switch button[aria-pressed="true"] { border-color: var(--green); color: var(--ink); background: var(--green-soft); }
+.fantasy-starter-details { display: none; }
+[data-fantasy-layout="list"] .fantasy-pitch {
+  width: 100%;
+  margin: 0;
+  row-gap: .6rem;
+  padding: .65rem;
+  background: var(--panel);
+  border-color: var(--line);
+}
+[data-fantasy-layout="list"] .fantasy-pitch::before,
+[data-fantasy-layout="list"] .fantasy-pitch::after,
+[data-fantasy-layout="list"] .fantasy-pitch-area { display: none; }
+[data-fantasy-layout="list"] .fantasy-pitch-row { display: grid; gap: .35rem; }
+[data-fantasy-layout="list"] .fantasy-pitch .fantasy-slot {
+  max-width: none;
+  flex-direction: row;
+  align-items: center;
+  gap: .35rem;
+}
+.fantasy-team [data-fantasy-layout="list"] .fantasy-pitch .fantasy-slot-picker {
+  grid-template-columns: auto minmax(0, 1fr);
+  justify-items: start;
+  align-items: center;
+  min-height: 2.8rem;
+  border-color: var(--line);
+  padding: .35rem .55rem;
+  background: var(--surface-soft);
+  color: var(--ink);
+  text-align: left;
+}
+[data-fantasy-layout="list"] .fantasy-slot-copy { padding-inline-end: 1.15rem; }
+[data-fantasy-layout="list"] .fantasy-starter-details { display: block; }
+[data-fantasy-layout="list"] .fantasy-pitch .fantasy-player-photo.sm,
+[data-fantasy-layout="list"] .fantasy-pitch .fantasy-empty-player { width: 2rem; }
+.fantasy-team [data-fantasy-layout="list"] .fantasy-pitch .fantasy-slot-remove { color: var(--ink); background: var(--surface-soft); border-color: var(--line); }

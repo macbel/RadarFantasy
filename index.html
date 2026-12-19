@@ -83,7 +83,7 @@
     </script>
     <link rel="icon" href="assets/app-icon.png?v=5" type="image/png" />
     <link rel="manifest" href="manifest.webmanifest?v=11" />
-    <link rel="stylesheet" href="styles.css?v=93" />
+    <link rel="stylesheet" href="styles.css?v=94" />
   </head>
   <body>
     <main class="auth-gate" id="auth-gate" aria-label="Acceso a Radar Fantasy">
@@ -290,6 +290,13 @@
         </header>
 
         <section class="view active" id="home-view" aria-label="Resumen diario">
+          <div class="view-sync" data-sync-view="home">
+            <button class="ghost-button view-sync-button" type="button" id="home-refresh" data-sync-start>
+              <span class="icon icon-refresh" aria-hidden="true"></span> Actualizar
+            </button>
+            <p class="view-sync-status" role="status"></p>
+            <button class="ghost-button view-sync-retry" type="button" data-sync-retry hidden>Reintentar</button>
+          </div>
           <div class="home-mobile-shell">
             <section class="home-welcome">
               <div>
@@ -297,9 +304,6 @@
                 <h3>Tu día fantasy</h3>
                 <span id="home-sync-label">Datos guardados en este dispositivo</span>
               </div>
-              <button class="icon-button home-refresh-button" type="button" id="home-refresh" aria-label="Actualizar todos los datos" title="Actualizar todos los datos">
-                <span class="icon icon-refresh" aria-hidden="true"></span>
-              </button>
             </section>
 
             <section class="home-primary-action" id="fantasy-home-action" hidden>
@@ -316,10 +320,13 @@
             </section>
 
             <div id="home-decision-hub"></div>
-            <section class="home-metrics" aria-label="Resumen de liga">
-              <article data-market-league-only><span>Saldo</span><strong id="home-balance">—</strong></article>
-              <article data-market-league-only><span>Plantilla</span><strong id="home-squad-count">0</strong></article>
-              <article><span>Puesto</span><strong id="home-position">—</strong></article>
+            <section class="home-league-panel" aria-labelledby="home-league-panel-title">
+              <h3 id="home-league-panel-title">Panel de la liga</h3>
+              <div class="home-metrics">
+                <article data-market-league-only><span>Saldo</span><strong id="home-balance">—</strong></article>
+                <article data-market-league-only><span>Plantilla</span><strong id="home-squad-count">0</strong></article>
+                <article><span>Puesto</span><strong id="home-position">—</strong></article>
+              </div>
             </section>
 
             <section class="home-section" data-market-league-only>
@@ -341,6 +348,13 @@
         </section>
 
         <section class="view" id="market-view" aria-label="Analisis de mercado">
+          <div class="view-sync" data-sync-view="market">
+            <button class="ghost-button view-sync-button" type="button" id="market-refresh-inline" data-sync-start>
+              <span class="icon icon-refresh" aria-hidden="true"></span> Actualizar
+            </button>
+            <p class="view-sync-status" role="status"></p>
+            <button class="ghost-button view-sync-retry" type="button" data-sync-retry hidden>Reintentar</button>
+          </div>
           <section id="market-ai-advisor" class="market-ai-advisor" aria-label="Asesor IA privado">
             <header class="market-ai-header"><span class="market-ai-emblem" aria-hidden="true">✦</span><div><p class="eyebrow">Asesor IA</p><h3>Tu próxima jugada</h3><p class="market-ai-intro">Decisiones concretas para mejorar tu plantilla.</p></div><span class="market-ai-private">Personal</span></header>
             <p data-ai="status" role="status">Empareja tu PC para obtener un plan contextual.</p>
@@ -383,12 +397,6 @@
               </aside>
             </div>
           </section>
-          <div class="external-input-actions market-external-actions">
-            <button class="ghost-button" type="button" id="market-refresh-inline" disabled>
-              <span class="icon icon-refresh" aria-hidden="true"></span>
-              Actualizar mercado
-            </button>
-          </div>
           <section class="input-band" aria-label="Entrada de mercado">
             <div class="market-input optional-manual-entry" id="market-manual-entry" hidden>
               <div class="section-heading">
@@ -659,13 +667,19 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
         </section>
 
         <section class="view" id="team-view" data-mobile-team-mode="roster" aria-label="Mi equipo y alineacion ideal">
+          <div class="view-sync" data-sync-view="team">
+            <button class="ghost-button view-sync-button" type="button" id="team-refresh-inline" data-sync-start>
+              <span class="icon icon-refresh" aria-hidden="true"></span> Actualizar
+            </button>
+            <p class="view-sync-status" role="status"></p>
+            <button class="ghost-button view-sync-retry" type="button" data-sync-retry hidden>Reintentar</button>
+          </div>
           <section class="fantasy-team" id="fantasy-team" aria-labelledby="fantasy-team-title" hidden>
             <header class="fantasy-team-heading">
               <div>
                 <p class="eyebrow">Biwenger Fantasy</p>
                 <h3 id="fantasy-team-title">Mi alineación</h3>
               </div>
-              <button class="ghost-button" id="fantasy-team-refresh" type="button">Actualizar</button>
             </header>
             <p id="fantasy-team-status" role="status" aria-live="polite"></p>
             <div id="fantasy-team-editor"></div>
@@ -729,10 +743,6 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
               <img id="team-image-preview" class="image-preview" alt="Vista previa de captura del equipo" hidden />
             </div>
               <div class="team-actions">
-                <button class="ghost-button" type="button" id="team-refresh-inline" disabled>
-                  <span class="icon icon-refresh" aria-hidden="true"></span>
-                  Actualizar equipo
-                </button>
                 <button class="primary-button" type="button" id="analyze-team">
                   <span class="icon icon-search" aria-hidden="true"></span>
                   Guardar equipo
@@ -1330,7 +1340,7 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
                     <p class="eyebrow">Aplicaci&oacute;n m&oacute;vil</p>
                     <h3>Actualizaciones</h3>
                   </div>
-                  <span class="app-version-badge" id="app-current-version">v3.16.4</span>
+                  <span class="app-version-badge" id="app-current-version">v3.17.0</span>
                 </div>
                 <p class="settings-help">La app comprueba autom&aacute;ticamente si existe una versi&oacute;n nueva. En Android te llevar&aacute; a instalar el APK; el sistema pedir&aacute; tu confirmaci&oacute;n.</p>
                 <div class="biwenger-actions">
@@ -1689,6 +1699,6 @@ Pepelu, Valencia, MC, 5.900.000"></textarea>
     <script src="https://www.scorebat.com/embed/embed.js?v=arrv" id="scorebat-jssdk" defer></script>
     <script src="market-ai-advisor.js?v=2"></script>
     <script src="fantasy-lineup-engine.js?v=3"></script>
-    <script src="app.js?v=157"></script>
+    <script src="app.js?v=158"></script>
   </body>
 </html>

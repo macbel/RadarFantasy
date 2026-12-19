@@ -1,3 +1,8 @@
+# Versión 3.18.2
+
+- Todas las fichas muestran la forma reciente como barras juntas junto al nombre. Los puntos se consultan al pasar el ratón o al abrir el detalle de la jornada.
+- Mi equipo actualiza los puntos de la jornada y muestra el subtotal de titulares confirmados cuando falta el total oficial.
+
 # Versión 3.18.1
 
 - El selector Plantilla y Alineación aparece solo en el diseño compacto de Mi equipo.

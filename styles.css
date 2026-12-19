@@ -9875,13 +9875,6 @@ html[data-theme="day"] .market-warning { color: #8b1725; background: #ffebec; }
 .market-card-form-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin: 0 14px; padding: 10px 0; }
 .market-card-form, .market-card-fixture { display: grid; gap: 5px; min-width: 0; }
 .market-card-form .recent-form-dots { display: flex; flex-wrap: nowrap; gap: 4px; }
-.recent-form-scores .recent-dot { display: inline-grid; place-items: center; width: 29px; height: 29px; border: 0; border-radius: 50%; box-shadow: none; color: #071317; font-size: 11px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; cursor: pointer; }
-.recent-form-scores .recent-dot.negative { color: #fff; background: #b42332; }
-.recent-form-scores .recent-dot.zero, .recent-form-scores .recent-dot.dnp, .recent-form-scores .recent-dot.unknown, .recent-form-scores .recent-dot.missing { color: #172a32; background: #aebdc0; }
-.recent-form-scores .recent-dot.low { color: #271700; background: #f2b84c; }
-.recent-form-scores .recent-dot.good { color: #062119; background: #40cf86; }
-.recent-form-scores .recent-dot.elite { color: #061c28; background: #54c9ef; }
-.recent-form-scores .recent-dot:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
 .market-card-fixture .next-match { max-width: 100%; font-size: 11px; }
 .market-card-strip { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin: 0 14px 10px; }
 .market-card-strip .market-warning { margin: 0; }
@@ -9917,9 +9910,8 @@ html[data-theme="day"] .market-card-decision { background: #e9f0ec; }
   .market-card-copy { padding-left: 10px; }
   .market-card-highlights, .market-card-form-row, .market-card-strip, .market-card-decision, .market-card-bids, .market-card-actions, .market-card-more { margin-left: 10px; margin-right: 10px; }
   .market-card-highlights > span { padding-right: 4px; }
-  .recent-form-scores .recent-dot { width: 28px; height: 28px; }
 }
-@media (pointer: coarse) { .recent-form-scores .recent-dot { min-width: 44px; min-height: 44px; } .market-card-form-row { align-items: flex-start; } }
+@media (pointer: coarse) { .market-card-form-row { align-items: flex-start; } }
 
 /* Text colours are paired with actual badge surfaces in both themes. */
 .position-badge.pos-DF { background: #2159a1; color: #fff; }
@@ -10728,14 +10720,10 @@ html:not([data-theme="day"]) .topbar::after {
   #home-view .home-mobile-shell > .home-league-panel { grid-column: 2; grid-row: 1; }
 }
 
-/* Market form keeps the existing match detail controls and score palette. */
-#market-view .recent-form-bars { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 5px; height: 46px; }
-#market-view .recent-form-bars .recent-dot { position: relative; width: 25px; height: 46px; min-height: 46px; min-width: 25px; padding: 0 0 30px; border-radius: 0; background: transparent; color: var(--ink); font-size: 10px; }
-#market-view .recent-form-bars .recent-dot::after { content: ""; position: absolute; bottom: 0; width: 9px; height: var(--form-height, 2px); background: #aebdc0; border-radius: 1px; }
-#market-view .recent-form-bars .recent-dot.negative::after { background: #b42332; }
-#market-view .recent-form-bars .recent-dot.low::after { background: #f2b84c; }
-#market-view .recent-form-bars .recent-dot.good::after { background: #40cf86; }
-#market-view .recent-form-bars .recent-dot.elite::after { background: #54c9ef; }
+/* Compact form bars retain history controls and score colors. */
+.recent-form-dots.recent-form-bars { display: inline-flex; align-items: flex-end; gap: 3px; height: 10px; }
+.recent-form-dots.recent-form-bars .recent-dot { box-sizing: border-box; width: 7px; min-width: 7px; height: var(--form-height, 2px); min-height: 2px; padding: 0; border: 0; border-radius: 1px; box-shadow: none; cursor: pointer; }
+.recent-form-bars .recent-dot:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 @media (min-width: 1101px) {
   .sidebar { scrollbar-width: none; }
   .sidebar::-webkit-scrollbar { display: none; }

@@ -220,8 +220,8 @@ const BIWENGER_SESSION_KEY = "biwenger-session";
 const FUTBOL_FANTASY_SESSION_KEY = "futbolfantasy-session";
 const APP_UPDATE_CHECK_KEY = "radar-fantasy.update-check.v1";
 const FANTASY_SETTINGS_TAB_KEY = "radar-fantasy.settings-platform.v1";
-const APP_VERSION = "3.18.1";
-const APP_VERSION_CODE = 86;
+const APP_VERSION = "3.18.2";
+const APP_VERSION_CODE = 87;
 const DEFAULT_MOBILE_API_BASE_URL = "https://alufi.es/fms";
 const ANDROID_UPDATE_MANIFEST_URL = "https://alufi.es/fms/android-update.json";
 const LATEST_RELEASE_API_URL = "https://api.github.com/repos/macbel/RadarFantasy/releases/latest";
@@ -4562,7 +4562,7 @@ const renderTeamNews = () => {
       <div class="favorite-player-main">
         ${renderPlayerMedia(player, "sm")}
         <div class="favorite-player-copy">
-          <strong>${escapeHtml(player.name)}</strong>
+          <div class="player-name-line"><strong>${escapeHtml(player.name)}</strong>${renderRecentFormDots(player)}</div>
           <span>${renderPositionBadge(player.position)} ${escapeHtml(player.team || "Sin equipo")}</span>
           ${alert ? `<span class="favorite-watch-badge rival">${escapeHtml(alert)}</span>` : ""}
         </div>
@@ -4677,7 +4677,7 @@ const renderFavorites = () => {
     const player = favoritePlayerFromKey(alert.playerKey) || { name: alert.playerName, team: "", position: "MC", media: {} };
     return `<article class="favorite-alert-row ${escapeHtml(alert.kind)}">
       ${renderPlayerMedia(player, "sm")}
-      <div class="favorite-alert-copy"><strong>${escapeHtml(alert.playerName)}</strong><span>${escapeHtml(alert.message)}</span></div>
+      <div class="favorite-alert-copy"><div class="player-name-line"><strong>${escapeHtml(alert.playerName)}</strong>${renderRecentFormDots(player)}</div><span>${escapeHtml(alert.message)}</span></div>
       <time datetime="${escapeHtml(alert.occurredAt)}">${formatActivityDate(alert.occurredAt)}</time>
     </article>`;
   }).join("") : '<p class="muted-empty">Aún no se han detectado movimientos de tus favoritos.</p>';
@@ -5949,11 +5949,11 @@ const renderRecentFormDots = (player, options = {}) => {
   const padded = [...recentMatchesNewestFirst(matches).slice(0, 5), ...Array(Math.max(0, 5 - matches.length)).fill(null)];
   const playerAttrs = `data-recent-player-id="${escapeHtml(player?.id || "")}" data-recent-biwenger-id="${escapeHtml(player?.biwengerPlayerId || "")}" data-recent-player-name="${escapeHtml(player?.name || "")}"`;
   return `
-    <span class="recent-form-dots ${options.showScores ? "recent-form-scores" : ""} ${options.showBars ? "recent-form-bars" : ""}" title="${escapeHtml(`Partidos jugados esta temporada según ${scoringLabel()}`)}">
+    <span class="recent-form-dots recent-form-bars" ${options.passive ? 'data-recent-passive="true"' : ""} title="${escapeHtml(`Partidos jugados esta temporada según ${scoringLabel()}`)}">
       ${padded.map((match, index) => {
         if (!match) {
           const label = historyError ? "Historial no disponible. Vuelve a consultar en 45 segundos." : loading ? "Cargando partidos" : "Sin partidos registrados";
-          return `<span tabindex="0" role="button" class="recent-dot ${loading ? "unknown" : "missing"}" title="${label}" aria-label="${label}" ${playerAttrs}>${options.showScores ? (loading ? "…" : "—") : ""}</span>`;
+          return `<span ${options.passive ? "" : 'tabindex="0" role="button"'} class="recent-dot ${loading ? "unknown" : "missing"}" title="${label}" aria-label="${label}" ${playerAttrs}></span>`;
         }
         const score = selectedRecentScore(match);
         const played = recentMatchWasPlayed(match, score);
@@ -5961,7 +5961,7 @@ const renderRecentFormDots = (player, options = {}) => {
         const label = recentMatchTitle(detail);
         const needsHydration = recentMatchNeedsHydration(match, score)
           && !state.recentDetailsCache[`${recentPlayerKey(player)}:deep`];
-        return `<span tabindex="0" role="button" class="recent-dot ${recentDotClass(score, played)}" ${options.showBars ? `style="--form-height:${played && score !== null ? Math.max(2, Math.min(28, Math.abs(score) * 1.6)) : 2}px"` : ""} title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" ${playerAttrs} data-recent-match-key="${escapeHtml(recentMatchKey(match))}" data-recent-needs-hydration="${needsHydration ? "true" : "false"}" data-recent-detail="${escapeHtml(encodeURIComponent(JSON.stringify(detail)))}">${options.showScores ? (!played ? "NP" : score === null ? "—" : escapeHtml(score)) : ""}</span>`;
+        return `<span ${options.passive ? "" : 'tabindex="0" role="button"'} class="recent-dot ${recentDotClass(score, played)}" style="--form-height:${played && score !== null ? Math.max(2, Math.min(10, Math.abs(score) * 0.6)) : 2}px" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" ${playerAttrs} data-recent-match-key="${escapeHtml(recentMatchKey(match))}" data-recent-needs-hydration="${needsHydration ? "true" : "false"}" data-recent-detail="${escapeHtml(encodeURIComponent(JSON.stringify(detail)))}"></span>`;
       }).join("")}
     </span>
   `;
@@ -10530,9 +10530,23 @@ const ensureRecentHistoryForPlayer = async (player, signal) => {
 
 const scanVisibleRecentHistory = () => {
   const seen = new Set();
-  for (const dot of document.querySelectorAll(".recent-dot[data-recent-biwenger-id]")) {
+  for (const group of document.querySelectorAll(".recent-form-dots")) {
+    const dot = group.querySelector(".recent-dot[data-recent-biwenger-id]");
+    if (!dot) continue;
     const rect = dot.getBoundingClientRect();
-    if (rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) continue;
+    if (!rect.width || !rect.height || rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) continue;
+    // A scrollable picker may contain many cards below its visible viewport.
+    let clipped = false;
+    for (let parent = dot.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+      const style = getComputedStyle(parent);
+      const bounds = parent.getBoundingClientRect();
+      if ((/(auto|scroll|hidden|clip)/.test(style.overflowY) && (rect.bottom <= bounds.top || rect.top >= bounds.bottom))
+        || (/(auto|scroll|hidden|clip)/.test(style.overflowX) && (rect.right <= bounds.left || rect.left >= bounds.right))) {
+        clipped = true;
+        break;
+      }
+    }
+    if (clipped) continue;
     const player = findRecentPlayer(dot);
     if (player && !seen.has(player.biwengerPlayerId)) { seen.add(player.biwengerPlayerId); preloadRecentHistory(player); }
   }
@@ -10547,7 +10561,7 @@ const scheduleRecentHistoryScan = () => {
 const findRecentPlayer = (button) => {
   const clientId = button.dataset.recentPlayerId || "";
   const biwengerId = Number(button.dataset.recentBiwengerId || 0);
-  const collections = [state.players, state.teamPlayers, state.rivalTeam?.players || []];
+  const collections = [fantasyCurrentContext()?.players || [], state.players, state.teamPlayers, state.rivalTeam?.players || [], state.favoriteCatalog || []];
   for (const collection of collections) {
     const found = collection.find((player) => player.id === clientId || (biwengerId > 0 && Number(player.biwengerPlayerId || 0) === biwengerId));
     if (found) return found;
@@ -10732,7 +10746,7 @@ const rerenderRecentFormForPlayer = (player, selectedMatchKey = "") => {
   const wasOpen = !popover?.hidden && popover?.dataset.recentMatchKey === selectedMatchKey;
   let replacement = null;
   for (const group of groups) {
-    group.outerHTML = renderRecentFormDots(player, { showScores: group.classList.contains("recent-form-scores"), showBars: group.classList.contains("recent-form-bars") });
+    group.outerHTML = renderRecentFormDots(player, { passive: group.dataset.recentPassive === "true" });
   }
   if (selectedMatchKey) {
     replacement = [...document.querySelectorAll(".recent-dot[data-recent-match-key]")].find((dot) =>
@@ -10757,6 +10771,7 @@ const handleRecentDotInteraction = (event) => {
     if (!event.target.closest?.("#recent-form-popover")) closeRecentFormPopover();
     return;
   }
+  if (button.closest("[data-recent-passive]")) return;
   event.preventDefault();
   event.stopPropagation();
   if (!button.dataset.recentDetail) { const player = findRecentPlayer(button); if (player) preloadRecentHistory(player); return; }
@@ -10766,6 +10781,7 @@ const handleRecentDotInteraction = (event) => {
 const handleRecentDotHover = (event) => {
   const button = event.target.closest?.(".recent-dot");
   if (!button) return;
+  if (button.closest("[data-recent-passive]")) { hydrateRecentFormButton(button); return; }
   if (!button.dataset.recentDetail) { const player = findRecentPlayer(button); if (player) preloadRecentHistory(player); return; }
   openRecentFormPopover(button);
 };
@@ -13092,7 +13108,7 @@ const buildTeamPlayerDetailMarkup = (player) => {
         ${renderPlayerMedia(player, "lg")}
         <div>
           <p class="eyebrow">Mi equipo</p>
-          <h3>${escapeHtml(player.name)}</h3>
+          <div class="player-name-line"><h3>${escapeHtml(player.name)}</h3>${renderRecentFormDots(player)}</div>
           <p>${renderPositionIcon(player.position)} ${renderScoringBadge(player)} ${escapeHtml(player.team || "Sin equipo")}</p>
         </div>
       </div>
@@ -13222,7 +13238,7 @@ const renderTeam = () => {
   const roundPoints = currentOwnTeamRoundPoints();
   const roundPointsEl = qs("#team-squad-points");
   if (roundPointsEl) {
-    roundPointsEl.textContent = roundPoints.total === null ? "S/D" : `${roundPoints.total.toLocaleString("es-ES")} pts${roundPoints.reliable ? "" : " (parcial)"}`;
+    roundPointsEl.textContent = roundPoints.total === null ? "S/D" : `${roundPoints.total.toLocaleString("es-ES")} pts${roundPoints.reliable ? "" : " (subtotal)"}`;
     roundPointsEl.title = roundPoints.label;
     qs("#team-squad-points-status").textContent = roundPoints.label;
   }
@@ -13948,7 +13964,7 @@ const renderHome = () => {
       return `
         <button class="home-opportunity-row" type="button" data-home-player="${escapeHtml(player.id)}">
           <span class="home-opportunity-photo" aria-label="Oportunidad ${index + 1}">${renderPlayerMedia(player, "sm", { showPoints: false })}</span>
-          <span class="home-opportunity-copy"><strong>${escapeHtml(player.name)}</strong><small>${escapeHtml(player.position)} · ${escapeHtml(player.team || "Sin equipo")}</small></span>
+          <span class="home-opportunity-copy"><span class="player-name-line"><strong>${escapeHtml(player.name)}</strong>${renderRecentFormDots(player, { passive: true })}</span><small>${escapeHtml(player.position)} · ${escapeHtml(player.team || "Sin equipo")}</small></span>
           <span class="home-opportunity-value"><strong>${escapeHtml(formatMoney(Number(player.price || player.biwengerValue || 0)))}</strong><small>${escapeHtml(decision.short)}</small></span>
         </button>
       `;
@@ -13969,6 +13985,13 @@ const renderHome = () => {
 };
 
 const applyCurrentRoundPoints = (payload = {}) => {
+  const previous = state.currentRoundPoints;
+  const sameRound = previous?.contextKey === decisionContextKey()
+    && payload.id !== null && payload.id !== undefined && String(previous.id) === String(payload.id)
+    && Number(previous.scoreId) === Number(payload.scoreId || state.biwenger.scoreId || 0);
+  const previousOwn = previous?.ownTeamRound;
+  const retainOfficial = sameRound && currentOwnTeamRoundPoints().reliable
+    && payload.ownTeamRound?.totalReliable !== true;
   const pointsByPlayer = payload.pointsByPlayer && typeof payload.pointsByPlayer === "object"
     ? payload.pointsByPlayer
     : {};
@@ -13978,7 +14001,7 @@ const applyCurrentRoundPoints = (payload = {}) => {
     scoreId: Number(payload.scoreId || state.biwenger.scoreId || 0),
     scoreName: String(payload.scoreName || state.biwenger.scoreName || ""),
     pointsByPlayer,
-    ownTeamRound: payload.ownTeamRound || null,
+    ownTeamRound: retainOfficial ? previousOwn : (payload.ownTeamRound || null),
     contextKey: decisionContextKey()
   };
   state.currentRoundPointsFetchedAt = Date.now();
@@ -14000,30 +14023,34 @@ const applyCurrentRoundPoints = (payload = {}) => {
   return state.currentRoundPoints;
 };
 
-const loadCurrentRoundPoints = async (forceRefresh = false) => {
-  if (!state.biwenger.connected || !platformUserCanAccess("team")) return null;
+const loadCurrentRoundPoints = async (forceRefresh = false, { signal = null } = {}) => {
+  const scope = leagueCenterScope();
+  if (!state.biwenger.connected || !scope.leagueId || isFantasyLeague() || !platformUserCanAccess("team")) return null;
   if (!forceRefresh && state.currentRoundPoints
     && state.currentRoundPoints.contextKey === decisionContextKey()
     && Number(state.currentRoundPoints.scoreId) === Number(state.biwenger.scoreId)
     && Date.now() - Number(state.currentRoundPointsFetchedAt || 0) < 60 * 1000) {
     return state.currentRoundPoints;
   }
-  if (state.currentRoundPointsLoading) return state.currentRoundPointsLoading;
+  if (!forceRefresh && state.currentRoundPointsLoading) return state.currentRoundPointsLoading;
   const requestedContext = decisionContextKey();
   const requestedGeneration = state.biwenger.contextGeneration;
-  state.currentRoundPointsLoading = (async () => {
-    const response = await apiFetch("/api/biwenger/round-points");
+  const request = (async () => {
+    const response = await apiFetch(`/api/biwenger/round-points?leagueId=${scope.leagueId}`, { signal });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "No se pudieron actualizar los puntos de la jornada.");
-    if (requestedContext !== decisionContextKey() || requestedGeneration !== state.biwenger.contextGeneration) return null;
+    if (state.currentRoundPointsLoading !== request || signal?.aborted || !scope.isCurrent()
+      || !leaguePayloadMatches(payload, scope.leagueId) || requestedContext !== decisionContextKey()
+      || requestedGeneration !== state.biwenger.contextGeneration) return null;
     const snapshot = applyCurrentRoundPoints(payload);
     renderTeam();
     renderLineup();
     return snapshot;
   })().catch(() => null).finally(() => {
-    state.currentRoundPointsLoading = null;
+    if (state.currentRoundPointsLoading === request) state.currentRoundPointsLoading = null;
   });
-  return state.currentRoundPointsLoading;
+  state.currentRoundPointsLoading = request;
+  return request;
 };
 
 const currentRoundPointsTitle = (player) => {
@@ -14213,6 +14240,7 @@ const renderFantasyTeam = () => {
         <span class="fantasy-slot-copy">
           ${reserve ? `<small>${fantasyPositionNames[position]}</small>` : ""}
           <strong>${escapeHtml(name)}</strong>
+          ${player ? renderRecentFormDots(player, { showScores: true, showBars: true, passive: true }) : ""}
           ${player ? `<small${reserve ? "" : ' class="fantasy-starter-details"'}>${escapeHtml(player.team || "")} · ${formatFinanceMoney(player.marketValue)}</small>` : ""}
         </span>
       </button>
@@ -14233,6 +14261,7 @@ const renderFantasyTeam = () => {
       <button class="ghost-button fantasy-role-picker" id="fantasy-${role}" type="button" data-fantasy-role="${role}" aria-haspopup="dialog" aria-labelledby="fantasy-${role}-label fantasy-${role}-value" ${disabled}>
         ${player ? renderPlayerMedia(player, "sm", { photoOnly: true }) : ""}
         <span id="fantasy-${role}-value">${escapeHtml(player?.name || (id ? "Jugador fuera del catálogo" : `Sin ${label.toLowerCase()}`))}</span>
+        ${player ? renderRecentFormDots(player, { showScores: true, showBars: true, passive: true }) : ""}
       </button>
     </div>`;
   };
@@ -14335,10 +14364,16 @@ const loadFantasyTeam = async ({ force = false, roundId = null, signal = null } 
       }
       const rules = { ...payload.rules, formations: payload.rules.formations.filter((formation) => fantasySlots(formation).length === 11) };
       if (!rules.formations.length) throw new Error("Biwenger no devolvió formaciones válidas para esta liga.");
+      // The Fantasy catalogue exposes the official numeric Biwenger player ID.
+      // Attach it without fabricating match scores; history is loaded only for visible cards.
+      const players = payload.players.map((player) => ({ ...player,
+        biwengerPlayerId: Number(player.id) > 0 ? Number(player.id) : null
+      }));
       const context = {
         ...payload, rules,
+        players,
         rounds: Array.isArray(payload.rounds) ? payload.rounds : [],
-        playersById: new Map(payload.players.map((player) => [String(player.id), player]))
+        playersById: new Map(players.map((player) => [String(player.id), player]))
       };
       const draftKey = fantasyRoundKey(context);
       const previous = fantasyTeamEditor.drafts.get(draftKey);
@@ -14416,7 +14451,7 @@ const renderFantasyPlayerPicker = () => {
     return `
     <li><button class="ghost-button fantasy-player-result" type="button" data-fantasy-player="${escapeHtml(id)}"${id === current ? ' aria-current="true"' : ""}>
       ${renderPlayerMedia(player, "sm", { photoOnly: true })}
-      <span><strong>${escapeHtml(player.name)}</strong><small>${escapeHtml(player.team || "Sin club")} · ${escapeHtml(fantasyPositionsFor(player, context.rules).join(" / "))}</small></span>
+      <span><strong>${escapeHtml(player.name)}</strong><small>${escapeHtml(player.team || "Sin club")} · ${escapeHtml(fantasyPositionsFor(player, context.rules).join(" / "))}</small>${renderRecentFormDots(player, { showScores: true, showBars: true, passive: true })}</span>
       <strong>${formatFinanceMoney(player.marketValue)}</strong>
     </button></li>`;
   }).join("");
@@ -14861,7 +14896,8 @@ const renderLineup = () => {
           const substitute = editable.substitutes[position] || null;
           const selectedIds = new Set(editable.selected.map((player) => String(player.id)));
           const candidates = editable.players.filter((candidate) => !selectedIds.has(String(candidate.id)) && playerEligiblePositions(candidate).includes(position));
-          return `<label class="lineup-substitute-slot">${renderPositionBadge(position)}<select class="lineup-substitute-select" data-substitute-position="${position}" aria-label="Suplente ${position}"><option value="">Sin suplente</option>${candidates.sort((a, b) => b.lineupScore - a.lineupScore).map((candidate) => `<option value="${escapeHtml(candidate.id)}" ${String(candidate.id) === String(substitute?.id || "") ? "selected" : ""}>${escapeHtml(candidate.name)} · ${candidate.lineupScore}/100</option>`).join("")}</select>${substitute ? renderPlayerMedia(substitute, "sm") : ""}</label>`;
+          const substituteMedia = substitute ? `<span>${renderPlayerMedia(substitute, "sm")}${renderRecentFormDots(substitute, { passive: true })}</span>` : "";
+          return `<label class="lineup-substitute-slot">${renderPositionBadge(position)}<select class="lineup-substitute-select" data-substitute-position="${position}" aria-label="Suplente ${position}"><option value="">Sin suplente</option>${candidates.sort((a, b) => b.lineupScore - a.lineupScore).map((candidate) => `<option value="${escapeHtml(candidate.id)}" ${String(candidate.id) === String(substitute?.id || "") ? "selected" : ""}>${escapeHtml(candidate.name)} · ${candidate.lineupScore}/100</option>`).join("")}</select>${substituteMedia}</label>`;
         }).join("")}
       </div>
     </section>
@@ -15329,6 +15365,7 @@ const refreshTeamSettingsManually = async () => {
   }
   const imported = await importFromBiwenger("team", { deferFollowUp: true });
   if (!imported) return false;
+  await loadCurrentRoundPoints(true);
   await notifyDailyPlanIfNeeded();
   return true;
 };
@@ -15372,7 +15409,7 @@ const refreshLeagueCenterSettingsManually = async ({ forceFixtures = true } = {}
 const VIEW_SYNC_TIMES_KEY = "radar-fantasy.view-sync-times.v1";
 const viewSyncLabels = {
   team: "Plantilla", lineup: "Alineación", market: "Mercado", operations: "Pujas y ventas",
-  fixtures: "Calendario", overview: "Clasificación"
+  fixtures: "Calendario", overview: "Clasificación", round: "Puntos de la jornada"
 };
 let viewSync = null;
 let viewSyncInterruption = null;
@@ -15381,7 +15418,8 @@ let fullMobileRefresh = false;
 const viewSyncSections = (view) => {
   const sections = [];
   if (["home", "team"].includes(view) && platformUserCanAccess("team")) {
-    sections.push(isFantasyLeague() ? "lineup" : "team");
+    if (isFantasyLeague()) sections.push("lineup");
+    else sections.push("team", "round");
   }
   if (["home", "market"].includes(view) && platformUserCanAccess("market")) {
     sections.push("market", "operations");
@@ -15476,6 +15514,7 @@ const refreshVisibleSections = async (view, { retryOnly = false } = {}) => {
   const isCurrent = () => viewSync === job && scope.isCurrent() && !signal.aborted;
   const actions = {
     team: () => importFromBiwenger("team", { deferFollowUp: true, returnMeta: true, signal }),
+    round: () => loadCurrentRoundPoints(true, { signal }),
     lineup: () => loadFantasyTeam({ force: true, signal }),
     market: () => importFromBiwenger("market", { deferFollowUp: true, returnMeta: true, signal }),
     operations: async () => {

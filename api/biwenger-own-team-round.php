@@ -11,6 +11,8 @@ function biwenger_own_team_round(array $own, array $round, array $session): ?arr
     if (is_array($own['data'] ?? null)) $own = $own['data'];
     if (is_array($own['user'] ?? null)) $own = array_merge($own, $own['user']);
     if (isset($own['id']) && (int)$own['id'] !== $userId) return null;
+    $ownLeagueId = $own['leagueId'] ?? $own['league']['id'] ?? null;
+    if ($ownLeagueId !== null && (int)$ownLeagueId !== (int)($session['leagueId'] ?? 0)) return null;
     $candidates = [];
     foreach (['currentRound', 'lineup'] as $key) {
         if (is_array($own[$key] ?? null)) $candidates[] = [$own[$key], false, $key];
@@ -24,6 +26,8 @@ function biwenger_own_team_round(array $own, array $round, array $session): ?arr
     foreach ($candidates as [$entry, $isRound, $source]) {
         $identity = is_array($entry['round'] ?? null) ? $entry['round'] : [];
         $id = (string)($entry['roundId'] ?? $entry['roundID'] ?? $identity['id'] ?? ($isRound || $source === 'currentRound' ? ($entry['id'] ?? '') : ''));
+        if ($id === '' && $roundId !== '' && is_numeric($entry['round'] ?? null)
+            && (string)$entry['round'] === $roundId) $id = $roundId;
         $name = trim((string)($entry['roundName'] ?? $identity['name'] ?? ($isRound || $source === 'currentRound' ? ($entry['name'] ?? '') : '')));
         // IDs take precedence when both records expose one. Names may be compared only
         // when an ID is absent, so contradictory IDs cannot silently select another round.
@@ -38,6 +42,7 @@ function biwenger_own_team_round(array $own, array $round, array $session): ?arr
         }
         if ($roundId !== '' && $id !== '' ? $id !== $roundId : !$sameName) continue;
         if (isset($entry['userId']) && (int)$entry['userId'] !== $userId) continue;
+        if (isset($entry['leagueId']) && (int)$entry['leagueId'] !== (int)($session['leagueId'] ?? 0)) continue;
         if (isset($entry['scoreId']) && (int)$entry['scoreId'] !== (int)($session['scoreId'] ?? 2)) continue;
         $base = ['roundId' => $round['id'] ?? null, 'roundName' => $roundName,
             'scoreId' => (int)($session['scoreId'] ?? 2), 'userId' => $userId,
@@ -62,6 +67,7 @@ function biwenger_own_team_round(array $own, array $round, array $session): ?arr
             }
         }
         $points = [];
+        $excluded = [];
         // Explicit starter flags can identify the official eleven; an unlabelled
         // players collection might instead be the entire squad and is never summed.
         if (!$ids) foreach ((array)($lineup['players'] ?? []) as $player) {
@@ -71,22 +77,32 @@ function biwenger_own_team_round(array $own, array $round, array $session): ?arr
         }
         foreach ((array)($lineup['players'] ?? []) as $player) {
             if (!is_array($player)) continue;
-            if (!empty($player['bench']) || !empty($player['isBench']) || !empty($player['substitute']) || !empty($player['isSubstitute']) || (isset($player['starter']) && !$player['starter']) || (isset($player['isStarter']) && !$player['isStarter'])) continue;
             $pid = (int)($player['id'] ?? $player['playerID'] ?? $player['playerId'] ?? 0);
+            if (!empty($player['bench']) || !empty($player['isBench']) || !empty($player['substitute']) || !empty($player['isSubstitute']) || (isset($player['starter']) && !$player['starter']) || (isset($player['isStarter']) && !$player['isStarter'])) { $excluded[$pid] = true; continue; }
             if ($pid <= 0) continue;
             if (!$ids) continue; // Do not infer an official eleven from an unlabelled squad.
             $value = $player['points'] ?? $player['roundPoints'] ?? $player['score'] ?? null;
+            if (is_array($value)) $value = $value[$base['scoreId']] ?? null;
             if (isset($ids[$pid]) && is_numeric($value)) $points[$pid] = (float)$value;
         }
         $raw = $lineup['pointsByPlayer'] ?? $lineup['playersPoints'] ?? [];
         if (is_array($raw)) {
             $list = !$raw || array_keys($raw) === range(0, count($raw) - 1);
             foreach (array_keys($ids) as $index => $pid) {
+                if (isset($excluded[$pid])) continue;
                 $value = $raw[$list ? $index : $pid] ?? null;
+                if (is_array($value)) $value = $value[$base['scoreId']] ?? null;
                 if (is_numeric($value)) $points[$pid] = (float)$value;
             }
         }
-        $count = count($ids);
+        // The public payload was fetched for this exact round and league scoring.
+        // It can fill missing scores only for the proven own-round starter IDs.
+        foreach (array_keys($ids) as $pid) {
+            if (isset($excluded[$pid])) continue;
+            $value = $round['pointsByPlayer'][$pid] ?? null;
+            if (!array_key_exists($pid, $points) && is_numeric($value)) $points[$pid] = (float)$value;
+        }
+        $count = count(array_diff_key($ids, $excluded));
         $known = count($points);
         // Even eleven known player scores omit captain/striker bonuses and penalties.
         // Only an explicit official aggregate above is a reliable team total.

@@ -375,6 +375,7 @@ if ($route === '/biwenger/status' && $requestMethod === 'GET') {
 
 if ($route === '/biwenger/round-points' && $requestMethod === 'GET') {
     $currentSession = require_biwenger_session();
+    $leagueId = biwenger_require_selected_league($currentSession, $_GET['leagueId'] ?? null);
     try {
         $resolvedVersion = trim((string)($currentSession['xVersion'] ?? ''));
         if ($resolvedVersion === '') {
@@ -399,7 +400,7 @@ if ($route === '/biwenger/round-points' && $requestMethod === 'GET') {
         try {
             // One bounded own-user request. A private API failure must not discard public pitch points.
             $ownResponse = http_request('GET',
-                'https://biwenger.as.com/api/v2/user?fields=id,lineup(*),lineups(*),rounds(*),currentRound(*)',
+                'https://biwenger.as.com/api/v2/user?fields=id,league(id),lineup(*,playersID,reservesID),lineups(*),rounds(*),currentRound(*)',
                 min(8, max(1, $sourceTimeoutSeconds)),
                 biwenger_auth_headers((string)($currentSession['token'] ?? ''), (int)($currentSession['leagueId'] ?? 0),
                     (int)($currentSession['userId'] ?? 0), $resolvedVersion, $biwengerJsonHeaders), $strictTls);
@@ -411,6 +412,7 @@ if ($route === '/biwenger/round-points' && $requestMethod === 'GET') {
         }
         send_json(200, [
             'ok' => true,
+            'leagueId' => $leagueId,
             'id' => $round['id'] ?? null,
             'name' => (string)($round['name'] ?? ''),
             'scoreId' => (int)($currentSession['scoreId'] ?? 2),

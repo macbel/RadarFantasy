@@ -1309,20 +1309,19 @@ const scoredPlayer = { id: "scored", name: "Scored", sourceSummary: {
   biwengerHistorySeasonId: "2027", biwengerHistoryLoaded: true,
   recentMatches: [-2, 0, 3, 7, 11].map((score, index) => officialMatch(index + 11, 1700010000 + index * 1000, score))
 } };
-const scoredHtml = renderRecentFormDots(scoredPlayer, { showScores: true });
-const scoredDots = [...scoredHtml.matchAll(/<span[^>]*class="recent-dot ([^"]+)"[^>]*>(.*?)<\\/span>/g)]
-  .map((match) => ({ tone: match[1], score: match[2] }));
-if (!scoredHtml.includes("recent-form-scores") || JSON.stringify(scoredDots) !== JSON.stringify([
-  { tone: "elite", score: "11" }, { tone: "good", score: "7" }, { tone: "low", score: "3" },
-  { tone: "zero", score: "0" }, { tone: "negative", score: "-2" }
-])) throw new Error("Editorial recent form must show exact points with semantic colors");
+const scoredHtml = renderRecentFormDots(scoredPlayer);
+const scoredDots = [...scoredHtml.matchAll(/<span[^>]*class="recent-dot ([^"]+)"[^>]*title="([^"]*)"[^>]*>([^<]*)/g)];
+const expectedTones = ["elite", "good", "low", "zero", "negative"];
+const expectedScores = [11, 7, 3, 0, -2];
+if (!scoredHtml.includes("recent-form-bars") || scoredDots.length !== 5 || scoredDots.some((match, index) =>
+  match[1] !== expectedTones[index] || !match[2].includes(": " + expectedScores[index] + " ·") || match[3] !== ""
+)) throw new Error("Compact form must keep scores in the tooltip and preserve semantic colors");
 const unknownAndDnp = renderRecentFormDots({ id: "unknown-dnp", name: "Unknown", sourceSummary: {
   biwengerHistorySeasonId: "2027", biwengerHistoryLoaded: true,
   recentMatches: [officialMatch(31, 1700031000, null), { ...officialMatch(32, 1700032000, null), played: false, minutes: null, starter: null }]
-} }, { showScores: true });
+} });
 if (!unknownAndDnp.includes('class="recent-dot unknown"') || !unknownAndDnp.includes('class="recent-dot dnp"')
-  || !/<span[^>]*class="recent-dot unknown"[^>]*>—<\\/span>/.test(unknownAndDnp)
-  || !/<span[^>]*class="recent-dot dnp"[^>]*>NP<\\/span>/.test(unknownAndDnp)) throw new Error("Unknown and DNP cannot masquerade as zero points");
+  || !unknownAndDnp.includes('): sin dato') || !unknownAndDnp.includes('No jugó')) throw new Error("Unknown and DNP cannot masquerade as zero points");
 const emptyFantasy = { sourceSummary: { fantasy: { avgPoints: { mixed: null }, points: { mixed: null }, competitionMatches: 5 } } };
 const zeroFantasy = { sourceSummary: { fantasy: { avgPoints: { mixed: 0 }, points: { mixed: 0 }, competitionMatches: 5 } } };
 if (fantasyAveragePointsForScoring(emptyFantasy, "mixed") !== null || fantasyAveragePointsForScoring(zeroFantasy, "mixed") !== 0)
